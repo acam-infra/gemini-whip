@@ -1,0 +1,70 @@
+# gemini-whip
+
+A native macOS CLI application for automating `Gemini.app` via the macOS Accessibility API.
+It unifies two workflows into a single zero-dependency Swift binary with universal i18n support:
+
+1. **Auto-approve (`approve` / `run`)**: Detects and clicks Gemini.app permission confirmation buttons (`Allow`, `Allow for this chat`, `Always allow`, or `Deny`) via `AXPress` with an optional `CGEvent` mouse-click fallback.
+2. **Auto-continue (`continue` / `run`)**: Monitors generation state (stop button + UI text hash) and automatically sends a configurable follow-up message (preserving your clipboard) once Gemini finishes and remains idle.
+3. **Unified watcher (`run`)**: Runs both together in a single Accessibility tree traversal pass. Pending permission prompts are prioritized and automatically reset the idle timer so a continue message is never sent prematurely while waiting for approval.
+
+## Universal i18n Support
+
+`gemini-whip` works regardless of what language `Gemini.app` is configured to use:
+
+1. **Dynamic bundle localization extraction**: Detects the running `Gemini.app` process's active language preferences (launch args `-AppleLanguages`, `LC_ALL`/`LANG`, macOS per-app language preferences in `com.google.GeminiMacOS`, and system preferred languages), then reads the exact localized strings directly from `Gemini.app`'s own `.lproj/App.strings` and `.lproj/Shared.strings` tables (supporting all 100+ locales shipped in `Gemini.app`).
+2. **Format-template & shortcut matching**: Parses Gemini.app's localized shortcut templates (such as `PERMISSION_BUTTON_SHORTCUT_ALLOW_ONCE_ACCESSIBILITY_LABEL_FORMAT` and `..._HELP_TEXT_FORMAT`) with Unicode NFKC, NBSP (`U+00A0`), and curly-quote normalization.
+3. **Built-in multilingual fallback**: Includes a 20+ language fallback dictionary for web/PWA Gemini windows running inside Chrome, Arc, Safari, Edge, or Brave.
+4. **Explicit locale override**: Pass `--locale <code|all>` (for example `--locale ja` or `--locale all`) to force additional `.lproj` catalogs.
+
+## Build & Install
+
+Requires macOS 13+ and Swift 6+ (Xcode Command Line Tools).
+
+```bash
+swift build -c release
+```
+
+Install to `/usr/local/bin` (optional):
+
+```bash
+cp .build/release/gemini-whip /usr/local/bin/gemini-whip
+```
+
+Run tests:
+
+```bash
+swift test
+```
+
+## Permissions
+
+Grant **Accessibility** permission to the terminal app running `gemini-whip`:
+
+`System Settings -> Privacy & Security -> Accessibility`
+
+## Usage
+
+```bash
+# Unified mode: auto-click "Allow" prompts AND send "Continue" when idle
+gemini-whip run
+
+# Unified mode with custom Chinese prompt, 5s idle confirmation, and max 20 sends
+gemini-whip run --message "继续" --idle 5 --max 20
+
+# Dry-run unified mode (log detections without clicking or typing)
+gemini-whip run --dry-run --debug
+
+# One-shot click on the current Allow permission button
+gemini-whip approve
+
+# Continuously watch and click "Allow for this chat" prompts
+gemini-whip approve --watch --action allow-chat
+
+# Auto-continue only (equivalent to auto_continue_gemini.swift)
+gemini-whip continue --msg "继续" --idle 4 --max 10
+
+# Inspect resolved window, active i18n locales, visible buttons, and matcher tags
+gemini-whip inspect --show-i18n
+```
+
+Run `gemini-whip --help` or `gemini-whip <command> --help` for the full option list.
