@@ -2,7 +2,7 @@ import Foundation
 
 public enum AppInfo {
     public static let name = "gemini-whip"
-    public static let version = "1.0.0"
+    public static let version = "0.1.0"
 }
 
 /// Shared options available across subcommands.
