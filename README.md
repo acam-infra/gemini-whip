@@ -68,3 +68,17 @@ gemini-whip inspect --show-i18n
 ```
 
 Run `gemini-whip --help` or `gemini-whip <command> --help` for the full option list.
+
+## Multi-Window & Event-Driven Mode
+
+`gemini-whip` also supports concurrent multi-window task orchestration and hybrid macOS `AXObserver` event-driven triggering:
+
+- **Per-window isolated state machines (`--all-windows` / `--multi-window`)**: Tracks each visible Gemini window independently by `CGWindowID`, allowing background `AXPress` approvals to run without blocking other windows while serializing foreground `continue` sends through a global send queue (`--send-spacing`) so focus and clipboard writes never collide.
+- **Hybrid event-driven loop (`--event-driven` / `--events`)**: Subscribes to macOS `AXObserver` notifications (`AXSheetCreated`, `AXWindowCreated`, `AXUIElementDestroyed`, `AXLayoutChanged`, `AXValueChanged`, etc.) with burst debouncing (`--debounce`, default `0.25s`), fast-tracking modal sheets and falling back to a low-frequency heartbeat (`--heartbeat`, default `2.0s`).
+- **Stale-hash circuit breaker (`--max-stale <N>`)**: Automatically pauses a task if `N` consecutive continue sends produce no UI content hash change, preventing infinite loops on completed tasks.
+- **Focus restoration (`--restore-focus`)**: Restores your previous frontmost application after sending a continue message.
+
+```bash
+# Monitor all open Gemini windows with AXObserver event-driven triggering + 2s heartbeat fallback
+gemini-whip run --all-windows --event-driven --message "继续" --idle 4 --max-stale 2 --restore-focus
+```

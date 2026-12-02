@@ -79,6 +79,20 @@ public enum CLIParser {
                 opts.autoContinue.sendIfInitiallyIdle = true
             case "--stop-keyword":
                 opts.autoContinue.customStopKeywords.append(try requireValue(arg, args: args, index: &idx))
+            case "--all-windows", "--multi-window":
+                opts.allWindows = true
+            case "--event-driven", "--events":
+                opts.eventDriven = true
+            case "--debounce":
+                opts.debounceSeconds = try requireNonNegativeDouble(arg, args: args, index: &idx)
+            case "--heartbeat":
+                opts.heartbeatSeconds = try requirePositiveDouble(arg, args: args, index: &idx)
+            case "--send-spacing":
+                opts.globalSendSpacingSeconds = try requireNonNegativeDouble(arg, args: args, index: &idx)
+            case "--max-stale":
+                opts.maxStaleSends = try requireNonNegativeInt(arg, args: args, index: &idx)
+            case "--restore-focus":
+                opts.restoreFocus = true
             default:
                 throw CLIParseError.unknownFlag(arg)
             }
@@ -339,6 +353,15 @@ public enum CLIParser {
                   --immediate              Send once if already idle at startup
                   --stop-keyword <text>    Additional stop-button substring keyword (repeatable)
                   --no-continue            Disable auto-continue message sending
+
+            Multi-window & event-driven options:
+                  --all-windows            Monitor all visible Gemini windows with isolated state machines (alias: --multi-window)
+                  --event-driven           Use AXObserver notifications + heartbeat fallback instead of pure polling (alias: --events)
+                  --debounce <sec>         Debounce window for coalescing AX notifications (default: 0.25)
+                  --heartbeat <sec>        Fallback heartbeat interval in event-driven mode (default: 2.0)
+                  --send-spacing <sec>     Minimum spacing between foreground sends across tasks (default: 1.5)
+                  --max-stale <count>      Pause a task after N consecutive sends with unchanged content hash (default: 0 = off)
+                  --restore-focus          Restore previous frontmost app after sending a continue message
 
             Loop & global options:
               -i, --interval <sec>         Polling interval in seconds (default: 0.75)

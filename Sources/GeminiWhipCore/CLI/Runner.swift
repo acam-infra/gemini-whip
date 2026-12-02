@@ -46,6 +46,9 @@ public final class Runner {
     // MARK: - Unified Run Mode
 
     private func executeRun(global: GlobalOptions, opts: RunOptions) -> Int32 {
+        if opts.allWindows || opts.eventDriven {
+            return executeMultiTaskRun(global: global, opts: opts)
+        }
         let logger = Logger(quiet: global.quiet, debugEnabled: global.debug, noColor: global.noColor)
         guard ensurePermission(global: global, logger: logger) else { return 3 }
         installSignalHandlers()
@@ -198,6 +201,250 @@ public final class Runner {
         }
 
         logger.info("Stopped. Summary: \(approvalCount) approval(s) clicked, \(state.sentCount) continue message(s) sent.")
+        return 0
+    }
+
+
+    // MARK: - Multi-Window & Event-Driven Run Mode
+
+    private func executeMultiTaskRun(global: GlobalOptions, opts: RunOptions) -> Int32 {
+        let logger = Logger(quiet: global.quiet, debugEnabled: global.debug, noColor: global.noColor)
+        guard ensurePermission(global: global, logger: logger) else { return 3 }
+        installSignalHandlers()
+
+        let coordinatorConfig = MultiTaskConfig(
+            enableApprove: opts.enableApprove,
+            enableContinue: opts.enableContinue,
+            approvalAction: opts.approval.action,
+            customApprovalLabels: opts.approval.customLabels,
+            approvalContainsMatch: opts.approval.containsMatch,
+            strictShortcutOnly: opts.approval.strictShortcutOnly,
+            approvalCooldownSeconds: opts.approval.cooldown,
+            continueMessage: opts.autoContinue.message,
+            idleConfirmSeconds: opts.autoContinue.idleConfirmSeconds,
+            continueCooldownSeconds: opts.autoContinue.cooldownSeconds,
+            maxSendCountPerTask: opts.autoContinue.maxSendCount,
+            sendIfInitiallyIdle: opts.autoContinue.sendIfInitiallyIdle,
+            globalSendSpacingSeconds: opts.globalSendSpacingSeconds,
+            missingGraceSeconds: max(5.0, opts.interval * 4.0),
+            maxStaleSendsPerTask: opts.maxStaleSends
+        )
+        var coordinator = MultiTaskCoordinator(config: coordinatorConfig)
+        var planner = EventTriggerPlanner(
+            debounceSeconds: opts.debounceSeconds,
+            heartbeatSeconds: opts.eventDriven ? opts.heartbeatSeconds : opts.interval,
+            minScanIntervalSeconds: opts.eventDriven ? min(0.15, opts.interval) : opts.interval
+        )
+
+        var eventMonitor: AXEventMonitor?
+        if opts.eventDriven {
+            eventMonitor = AXEventMonitor { kind in
+                planner.recordEvent(kind, at: Date())
+            }
+        }
+        defer { eventMonitor?.detach() }
+
+        var loggedMissingApp = false
+        var loggedLocaleBanner = false
+
+        var summaryParts: [String] = []
+        if opts.allWindows { summaryParts.append("multi-window") }
+        if opts.eventDriven {
+            summaryParts.append("event-driven(debounce=\(opts.debounceSeconds)s, heartbeat=\(opts.heartbeatSeconds)s)")
+        }
+        if opts.enableApprove {
+            summaryParts.append("auto-approve(action=\(opts.approval.action.displayName))")
+        }
+        if opts.enableContinue {
+            summaryParts.append("auto-continue(msg=\"\(opts.autoContinue.message)\", idle=\(opts.autoContinue.idleConfirmSeconds)s)")
+        }
+        if global.dryRun { summaryParts.append("dry-run") }
+
+        logger.info("Starting \(AppInfo.name) run for \(global.appName) [\(summaryParts.joined(separator: ", "))]. Press Ctrl+C to stop.")
+
+        while !isTerminationRequested() {
+            let now = Date()
+            let decision = planner.nextDecision(at: now)
+            switch decision {
+            case .wait(let deadline):
+                let waitSec = max(0.01, min(0.1, deadline.timeIntervalSinceNow))
+                if opts.eventDriven {
+                    _ = CFRunLoopRunInMode(.defaultMode, waitSec, true)
+                } else {
+                    interruptibleSleep(waitSec)
+                }
+                continue
+            case .scanNow(let reason):
+                if global.debug {
+                    logger.debug("Trigger scan: \(reason)")
+                }
+            }
+
+            var exitCode: Int32?
+
+            autoreleasepool {
+                let resolution = TargetResolver.resolveAll(config: global.targetConfig)
+                let activeEntries: [TargetWindowEntry]
+                if opts.allWindows {
+                    activeEntries = resolution.windows
+                } else if let first = resolution.windows.first {
+                    activeEntries = [first]
+                } else {
+                    activeEntries = []
+                }
+
+                guard !activeEntries.isEmpty, let primaryMatch = resolution.primaryMatch else {
+                    if !resolution.hasRunningApp {
+                        if !loggedMissingApp {
+                            logger.warn("Waiting for \(global.appName) (\(global.bundleID)) to launch...")
+                            loggedMissingApp = true
+                        }
+                        eventMonitor?.detach()
+                    }
+                    _ = coordinator.tick(
+                        snapshots: [],
+                        matcher: ButtonMatcher(catalog: catalogCache.catalog(for: nil, explicitLocales: global.locales, loadAllLocales: global.loadAllLocales)),
+                        now: Date()
+                    )
+                    return
+                }
+                loggedMissingApp = false
+
+                if opts.eventDriven, let monitor = eventMonitor {
+                    let pid = primaryMatch.app.processIdentifier
+                    if monitor.attachedPID != pid {
+                        let count = monitor.attach(to: pid)
+                        if global.debug {
+                            logger.debug("Attached AXObserver to pid=\(pid) (\(count) notifications subscribed).")
+                        }
+                    }
+                }
+
+                let catalog = catalogCache.catalog(
+                    for: primaryMatch,
+                    explicitLocales: global.locales,
+                    loadAllLocales: global.loadAllLocales
+                )
+                if !loggedLocaleBanner {
+                    let localesDesc = catalog.loadedLocales.isEmpty ? "fallback-only" : catalog.loadedLocales.joined(separator: ", ")
+                    logger.info("Connected to \(primaryMatch.app.localizedName ?? global.appName) (pid=\(primaryMatch.app.processIdentifier), windows=\(activeEntries.count), locales=[\(localesDesc)]).")
+                    loggedLocaleBanner = true
+                }
+
+                let matcher = ButtonMatcher(catalog: catalog, customStopKeywords: opts.autoContinue.customStopKeywords)
+
+                // Inspect each target window independently.
+                var snapshots: [TaskSnapshot] = []
+                var entryByID: [TaskTargetID: TargetWindowEntry] = [:]
+                var rawSnapshotByID: [TaskTargetID: WindowSnapshot] = [:]
+
+                for entry in activeEntries {
+                    let winSnap = WindowInspector.inspectWindow(entry.window, in: entry.app)
+                    entryByID[entry.id] = entry
+                    rawSnapshotByID[entry.id] = winSnap
+                    snapshots.append(TaskSnapshot(
+                        id: entry.id,
+                        title: entry.windowTitle,
+                        buttons: winSnap.buttons.map(\.descriptor),
+                        hasInput: winSnap.inputElement != nil,
+                        contentHash: winSnap.contentHash
+                    ))
+                }
+
+                let tickNow = Date()
+                let result = coordinator.tick(snapshots: snapshots, matcher: matcher, now: tickNow)
+
+                for event in result.events {
+                    switch event {
+                    case .becameWorking(let tid):
+                        logger.info("[\(tid)] Detected working...")
+                    case .idleConfirmationStarted(let tid, let sec):
+                        logger.info("[\(tid)] May have stopped; confirming idle for \(String(format: "%.1f", sec))s...")
+                    case .maxSendCountReached(let tid, let max):
+                        logger.info("[\(tid)] Reached maximum auto-continue sends (\(max)).")
+                    case .pausedStaleHash(let tid, let count):
+                        logger.warn("[\(tid)] Paused after \(count) consecutive sends with unchanged content.")
+                    case .taskRemoved(let tid):
+                        if global.debug { logger.debug("[\(tid)] Window closed; pruned task state.") }
+                    }
+                }
+
+                for action in result.actions {
+                    switch action {
+                    case .approvePermission(let tid, let btnIdx, let match):
+                        guard let entry = entryByID[tid],
+                              let rawSnap = rawSnapshotByID[tid],
+                              btnIdx < rawSnap.buttons.count
+                        else { continue }
+                        let button = rawSnap.buttons[btnIdx]
+                        if global.dryRun {
+                            coordinator.recordApprovalCompleted(taskID: tid, now: Date())
+                            logger.info("[dry-run] [\(tid)] Would click permission button (\(match.reason)): \(button.descriptor.summary)")
+                        } else {
+                            let clickResult = ButtonClicker.click(
+                                button,
+                                in: entry.app,
+                                mouseFallback: opts.approval.mouseFallback
+                            )
+                            if clickResult.succeeded {
+                                coordinator.recordApprovalCompleted(taskID: tid, now: Date())
+                                let detailSuffix = clickResult.detail.map { " [\($0)]" } ?? ""
+                                logger.success("[\(tid)] Approved #\(coordinator.totalApprovalCount) via \(clickResult.method)\(detailSuffix) (\(match.reason)): \(button.descriptor.summary)")
+                            } else {
+                                logger.error("[\(tid)] Failed to click permission button (\(clickResult.detail ?? clickResult.method)): \(button.descriptor.summary)")
+                            }
+                        }
+
+                    case .sendContinue(let tid, let message, let sendNum):
+                        guard let entry = entryByID[tid],
+                              let rawSnap = rawSnapshotByID[tid]
+                        else { continue }
+                        if global.dryRun {
+                            logger.info("[dry-run] [\(tid)] Would send continue #\(sendNum): \"\(message)\"")
+                            if let paused = coordinator.recordContinueSent(
+                                taskID: tid,
+                                now: Date(),
+                                preSendContentHash: rawSnap.contentHash,
+                                postSendContentHash: rawSnap.contentHash
+                            ), case .pausedStaleHash(_, let count) = paused {
+                                logger.warn("[dry-run] [\(tid)] Paused after \(count) stale sends.")
+                            }
+                        } else {
+                            logger.success("[\(tid)] Idle confirmed. Sending continue #\(sendNum): \"\(message)\"")
+                            MessageSender.send(
+                                message: message,
+                                to: entry.app,
+                                window: entry.window,
+                                inputElement: rawSnap.inputElement,
+                                restorePreviousApp: opts.restoreFocus
+                            )
+                            interruptibleSleep(0.3)
+                            let afterSnap = WindowInspector.inspectWindow(entry.window, in: entry.app)
+                            if let paused = coordinator.recordContinueSent(
+                                taskID: tid,
+                                now: Date(),
+                                preSendContentHash: rawSnap.contentHash,
+                                postSendContentHash: afterSnap.contentHash
+                            ), case .pausedStaleHash(_, let count) = paused {
+                                logger.warn("[\(tid)] Paused after \(count) consecutive sends with unchanged content.")
+                            }
+                        }
+                    }
+                }
+
+                if coordinator.allTrackedTasksExhausted {
+                    logger.info("All tracked tasks reached their send limit or paused. Exiting.")
+                    exitCode = 0
+                }
+            }
+
+            planner.recordScanCompleted(at: Date())
+            if let exitCode {
+                return exitCode
+            }
+        }
+
+        logger.info("Stopped. Summary: \(coordinator.totalApprovalCount) approval(s) clicked, \(coordinator.totalContinueSendCount) continue message(s) sent across \(coordinator.tasks.count) active task(s).")
         return 0
     }
 

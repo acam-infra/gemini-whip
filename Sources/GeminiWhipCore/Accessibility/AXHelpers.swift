@@ -2,6 +2,9 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
+@_silgen_name("_AXUIElementGetWindow")
+private func _AXUIElementGetWindow(_ element: AXUIElement, _ windowID: UnsafeMutablePointer<CGWindowID>) -> AXError
+
 /// Hashable wrapper around `AXUIElement` using CoreFoundation identity (`CFHash` / `CFEqual`).
 public struct AXElementRef: Hashable {
     public let element: AXUIElement
@@ -135,5 +138,12 @@ public enum AXHelpers {
             }
         }
         return (unique, err)
+    }
+
+    /// Retrieves the stable `CGWindowID` backing an `AXUIElement` window when available.
+    public static func windowID(for element: AXUIElement) -> UInt32? {
+        var wid: CGWindowID = 0
+        let err = _AXUIElementGetWindow(element, &wid)
+        return (err == .success && wid != 0) ? wid : nil
     }
 }

@@ -2,7 +2,7 @@ import Foundation
 
 public enum AppInfo {
     public static let name = "gemini-whip"
-    public static let version = "0.1.0"
+    public static let version = "0.2.0"
 }
 
 /// Shared options available across subcommands.
@@ -61,6 +61,13 @@ public struct RunOptions: Equatable, Sendable {
     public var enableApprove: Bool = true
     public var enableContinue: Bool = true
     public var interval: TimeInterval = 0.75
+    public var allWindows: Bool = false
+    public var eventDriven: Bool = false
+    public var debounceSeconds: TimeInterval = 0.25
+    public var heartbeatSeconds: TimeInterval = 2.0
+    public var globalSendSpacingSeconds: TimeInterval = 1.5
+    public var maxStaleSends: Int = 0
+    public var restoreFocus: Bool = false
     public var approval: ApprovalOptions = ApprovalOptions()
     public var autoContinue: ContinueOptions = ContinueOptions()
 

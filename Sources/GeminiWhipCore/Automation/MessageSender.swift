@@ -12,15 +12,34 @@ public enum MessageSender {
     public static func send(
         message: String,
         to match: TargetWindowMatch,
-        inputElement: AXUIElement?
+        inputElement: AXUIElement?,
+        restorePreviousApp: Bool = false
     ) {
-        // 1. Activate the app and raise the target window.
+        send(
+            message: message,
+            to: match.app,
+            window: match.primaryWindow,
+            inputElement: inputElement,
+            restorePreviousApp: restorePreviousApp
+        )
+    }
+
+    public static func send(
+        message: String,
+        to app: NSRunningApplication,
+        window: AXUIElement,
+        inputElement: AXUIElement?,
+        restorePreviousApp: Bool = false
+    ) {
+        let previousApp = restorePreviousApp ? NSWorkspace.shared.frontmostApplication : nil
+
+        // 1. Activate the app and raise the specific target window.
         if #available(macOS 14.0, *) {
-            match.app.activate()
+            app.activate()
         } else {
-            match.app.activate(options: .activateIgnoringOtherApps)
+            app.activate(options: .activateIgnoringOtherApps)
         }
-        _ = AXUIElementPerformAction(match.primaryWindow, kAXRaiseAction as CFString)
+        _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         Thread.sleep(forTimeInterval: 0.35)
 
         // 2. Focus the detected composer input element if available.
@@ -46,6 +65,15 @@ public enum MessageSender {
 
         // 5. Restore the original pasteboard contents.
         restorePasteboard(pasteboard, from: savedSnapshot)
+
+        // 6. Optionally restore focus to the user's previous frontmost application.
+        if let prev = previousApp, prev.processIdentifier != app.processIdentifier {
+            if #available(macOS 14.0, *) {
+                prev.activate()
+            } else {
+                prev.activate(options: .activateIgnoringOtherApps)
+            }
+        }
     }
 
     private static func postKeyPress(keyCode: CGKeyCode, flags: CGEventFlags = []) {

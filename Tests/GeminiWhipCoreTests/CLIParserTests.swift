@@ -102,4 +102,28 @@ final class CLIParserTests: XCTestCase {
             XCTAssertEqual(error as? CLIParseError, .unknownCommand("unknown"))
         }
     }
+
+    func testRunMultiWindowAndEventDrivenFlags() throws {
+        let cmd = try CLIParser.parse([
+            "run",
+            "--all-windows",
+            "--event-driven",
+            "--debounce=0.3",
+            "--heartbeat", "2.5",
+            "--send-spacing", "1.8",
+            "--max-stale", "2",
+            "--restore-focus",
+        ])
+
+        guard case .run(_, let opts) = cmd else {
+            return XCTFail("Expected .run command")
+        }
+        XCTAssertTrue(opts.allWindows)
+        XCTAssertTrue(opts.eventDriven)
+        XCTAssertEqual(opts.debounceSeconds, 0.3)
+        XCTAssertEqual(opts.heartbeatSeconds, 2.5)
+        XCTAssertEqual(opts.globalSendSpacingSeconds, 1.8)
+        XCTAssertEqual(opts.maxStaleSends, 2)
+        XCTAssertTrue(opts.restoreFocus)
+    }
 }

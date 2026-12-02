@@ -123,6 +123,25 @@ public enum WindowInspector {
         )
     }
 
+
+    /// Performs a single-pass breadth-first traversal scoped strictly to a single window
+    /// (plus any sheets attached to that window) for isolated multi-window monitoring.
+    public static func inspectWindow(
+        _ window: AXUIElement,
+        in app: NSRunningApplication,
+        limits: Limits = Limits()
+    ) -> WindowSnapshot {
+        let singleMatch = TargetWindowMatch(
+            app: app,
+            primaryWindow: window,
+            allWindows: [window],
+            windowTitle: AXHelpers.copyString(window, kAXTitleAttribute) ?? "",
+            source: "window",
+            isNativeBundle: false
+        )
+        return inspect(match: singleMatch, includeAllAppWindows: false, limits: limits)
+    }
+
     private static func isButtonRole(_ role: String) -> Bool {
         role == (kAXButtonRole as String) || role == "AXPopUpButton" || role == "AXMenuButton"
     }

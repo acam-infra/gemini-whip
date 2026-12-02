@@ -19,6 +19,25 @@ public struct TargetResolution {
     public let debugNotes: [String]
 }
 
+
+/// One concrete window discovered by `TargetResolver.resolveAll(config:)`.
+public struct TargetWindowEntry {
+    public let id: TaskTargetID
+    public let app: NSRunningApplication
+    public let window: AXUIElement
+    public let windowTitle: String
+    public let source: String
+    public let isNativeBundle: Bool
+}
+
+/// Multi-window resolution result across all matching Gemini windows.
+public struct MultiTargetResolution {
+    public let windows: [TargetWindowEntry]
+    public let primaryMatch: TargetWindowMatch?
+    public let hasRunningApp: Bool
+    public let debugNotes: [String]
+}
+
 /// Configuration for locating Gemini.app (or a browser PWA / custom target app).
 public struct TargetConfig: Sendable {
     public var bundleID: String
@@ -146,6 +165,84 @@ public enum TargetResolver {
             match: nil,
             hasRunningApp: !candidateApps.isEmpty,
             debugNotes: debugNotes
+        )
+    }
+
+
+    /// Resolves ALL visible target windows (native Gemini.app windows or matching browser windows)
+    /// for concurrent multi-task monitoring.
+    public static func resolveAll(config: TargetConfig) -> MultiTargetResolution {
+        let primary = resolve(config: config)
+        var entries: [TargetWindowEntry] = []
+        var seenIDs = Set<TaskTargetID>()
+
+        func appendWindows(
+            _ wins: [AXUIElement],
+            app: NSRunningApplication,
+            source: String,
+            isNativeBundle: Bool,
+            titleFilter: String? = nil
+        ) {
+            for (idx, win) in wins.enumerated() {
+                let title = AXHelpers.copyString(win, kAXTitleAttribute) ?? ""
+                if let filter = titleFilter, !title.lowercased().contains(filter) {
+                    continue
+                }
+                let id: TaskTargetID
+                if let wid = AXHelpers.windowID(for: win) {
+                    id = .window(pid: app.processIdentifier, windowID: wid)
+                } else {
+                    id = .fallback(pid: app.processIdentifier, index: idx)
+                }
+                guard seenIDs.insert(id).inserted else { continue }
+                entries.append(TargetWindowEntry(
+                    id: id,
+                    app: app,
+                    window: win,
+                    windowTitle: title,
+                    source: source,
+                    isNativeBundle: isNativeBundle
+                ))
+            }
+        }
+
+        if let match = primary.match, match.isNativeBundle {
+            appendWindows(
+                match.allWindows,
+                app: match.app,
+                source: match.source,
+                isNativeBundle: true
+            )
+        } else if config.allowBrowserFallback && !config.appName.isEmpty {
+            let lowerName = config.appName.lowercased()
+            let browsers = NSWorkspace.shared.runningApplications.filter { app in
+                guard let bid = app.bundleIdentifier else { return false }
+                return browserBundlePrefixes.contains { bid.hasPrefix($0) } && app.activationPolicy == .regular
+            }
+            for browser in browsers {
+                let (wins, _) = AXHelpers.findWindows(for: browser.processIdentifier)
+                appendWindows(
+                    wins,
+                    app: browser,
+                    source: "browser(\(browser.localizedName ?? "unknown"))",
+                    isNativeBundle: false,
+                    titleFilter: lowerName
+                )
+            }
+        } else if let match = primary.match {
+            appendWindows(
+                match.allWindows,
+                app: match.app,
+                source: match.source,
+                isNativeBundle: match.isNativeBundle
+            )
+        }
+
+        return MultiTargetResolution(
+            windows: entries,
+            primaryMatch: primary.match,
+            hasRunningApp: primary.hasRunningApp,
+            debugNotes: primary.debugNotes
         )
     }
 
