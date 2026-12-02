@@ -135,7 +135,7 @@ public final class Runner {
                         let clickResult = ButtonClicker.click(
                             hit.button,
                             in: match.app,
-                            mouseFallback: opts.approval.mouseFallback
+                            mouseFallback: opts.approval.mouseFallback && global.windowID == nil
                         )
                         if clickResult.succeeded {
                             approvalCount += 1
@@ -400,7 +400,7 @@ public final class Runner {
                             let clickResult = ButtonClicker.click(
                                 button,
                                 in: entry.app,
-                                mouseFallback: opts.approval.mouseFallback
+                                mouseFallback: opts.approval.mouseFallback && global.windowID == nil
                             )
                             if clickResult.succeeded {
                                 coordinator.recordApprovalCompleted(taskID: tid, now: Date())
@@ -421,7 +421,9 @@ public final class Runner {
                             coordinator.recordStallStopCompleted(taskID: tid, now: Date())
                             logger.info("[dry-run] [\(tid)] Would click Stop for stall recovery #\(recNum): \(button.descriptor.summary)")
                         } else {
-                            let clickResult = ButtonClicker.click(button, in: entry.app, mouseFallback: opts.approval.mouseFallback)
+                            let clickResult = ButtonClicker.click(
+                                button, in: entry.app, mouseFallback: opts.approval.mouseFallback && global.windowID == nil
+                            )
                             if clickResult.succeeded {
                                 coordinator.recordStallStopCompleted(taskID: tid, now: Date())
                                 logger.warn("[\(tid)] Clicked Stop for stall recovery #\(recNum) via \(clickResult.method); will send continue once stopped.")
@@ -440,7 +442,9 @@ public final class Runner {
                             coordinator.recordSidebarSwitchCompleted(taskID: tid, now: Date())
                             logger.info("[dry-run] [\(tid)] Would focus sidebar needs-attention conversation \(convID): \(button.descriptor.summary)")
                         } else {
-                            let clickResult = ButtonClicker.click(button, in: entry.app, mouseFallback: opts.approval.mouseFallback)
+                            let clickResult = ButtonClicker.click(
+                                button, in: entry.app, mouseFallback: opts.approval.mouseFallback && global.windowID == nil
+                            )
                             if clickResult.succeeded {
                                 coordinator.recordSidebarSwitchCompleted(taskID: tid, now: Date())
                                 logger.info("[\(tid)] Focused sidebar needs-attention conversation \(convID) via \(clickResult.method).")
@@ -582,7 +586,7 @@ public final class Runner {
         let clickResult = ButtonClicker.click(
             hit.button,
             in: match.app,
-            mouseFallback: opts.mouseFallback
+            mouseFallback: opts.mouseFallback && global.windowID == nil
         )
         if clickResult.succeeded {
             let detailSuffix = clickResult.detail.map { " [\($0)]" } ?? ""

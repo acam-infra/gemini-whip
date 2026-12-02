@@ -411,6 +411,7 @@ public struct MultiTaskCoordinator: Sendable {
                now.timeIntervalSince(taskState.lastSidebarSwitchDate) >= config.sidebarSwitchCooldownSeconds,
                let attentionRow = findFirstNeedsAttentionSidebarRow(in: snapshot.buttons, matcher: matcher)
             {
+                taskState.lastSidebarSwitchDate = now
                 actions.append(.focusSidebarConversation(
                     taskID: snapshot.id,
                     buttonIndex: attentionRow.index,
