@@ -465,7 +465,7 @@ public enum CLIParser {
     private static let sharedOptionsHelp = """
               --bundle-id <id>             Target bundle ID (default: com.google.GeminiMacOS)
               --app <name>                 Target app or window name fallback (default: Gemini)
-              --window-id <id>             Restrict all actions and inspection to this native CGWindowID
+              --window-id <id>             Restrict actions to this native CGWindowID; send through Accessibility
               --no-browser-fallback        Disable Chrome/Safari/Arc/Edge/Brave window matching
               --locale <code|all>          Force extra .lproj locale(s), or 'all' (repeatable)
               --no-prompt                  Do not prompt for Accessibility permission

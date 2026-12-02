@@ -182,11 +182,17 @@ public final class Runner {
                         state.recordMessageSent(now: Date(), postSendContentHash: snapshot.contentHash)
                     } else {
                         logger.success("Idle confirmed. Sending continue #\(sendNum): \"\(opts.autoContinue.message)\"")
-                        MessageSender.send(
+                        guard MessageSender.send(
                             message: opts.autoContinue.message,
                             to: match,
-                            inputElement: snapshot.inputElement
-                        )
+                            inputElement: snapshot.inputElement,
+                            restorePreviousApp: opts.restoreFocus,
+                            inBackground: global.windowID != nil
+                        ) else {
+                            logger.warn("Continue was not sent: the target composer could not be used safely.")
+                            return
+                        }
+                        if global.windowID != nil { logger.success("Sent continue #\(sendNum) via AXPress.") }
                         interruptibleSleep(0.3)
                         let afterSnapshot = WindowInspector.inspect(match: match, includeAllAppWindows: global.windowID == nil)
                         state.recordMessageSent(now: Date(), postSendContentHash: afterSnapshot.contentHash)
@@ -459,13 +465,18 @@ public final class Runner {
                             }
                         } else {
                             logger.success("[\(tid)] Idle confirmed. Sending continue #\(sendNum): \"\(message)\"")
-                            MessageSender.send(
+                            guard MessageSender.send(
                                 message: message,
                                 to: entry.app,
                                 window: entry.window,
                                 inputElement: rawSnap.inputElement,
-                                restorePreviousApp: opts.restoreFocus
-                            )
+                                restorePreviousApp: opts.restoreFocus,
+                                inBackground: global.windowID != nil
+                            ) else {
+                                logger.warn("[\(tid)] Continue was not sent: the target composer could not be used safely.")
+                                continue
+                            }
+                            if global.windowID != nil { logger.success("[\(tid)] Sent continue #\(sendNum) via AXPress.") }
                             interruptibleSleep(0.3)
                             let afterSnap = WindowInspector.inspectWindow(entry.window, in: entry.app)
                             if let paused = coordinator.recordContinueSent(

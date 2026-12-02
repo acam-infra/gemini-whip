@@ -3,8 +3,8 @@ import ApplicationServices
 import CoreGraphics
 import Foundation
 
-/// Sends text messages into the target Gemini window via clipboard paste (`Cmd+V`) + `Return`,
-/// preserving and restoring the user's previous pasteboard items.
+/// Sends to an explicitly selected Gemini composer using Accessibility, or uses
+/// clipboard paste and Return when the target application has foreground focus.
 public enum MessageSender {
     private static let kVKAnsiV: CGKeyCode = 0x09
     private static let kVKReturn: CGKeyCode = 0x24
@@ -13,14 +13,16 @@ public enum MessageSender {
         message: String,
         to match: TargetWindowMatch,
         inputElement: AXUIElement?,
-        restorePreviousApp: Bool = false
-    ) {
+        restorePreviousApp: Bool = false,
+        inBackground: Bool = false
+    ) -> Bool {
         send(
             message: message,
             to: match.app,
             window: match.primaryWindow,
             inputElement: inputElement,
-            restorePreviousApp: restorePreviousApp
+            restorePreviousApp: restorePreviousApp,
+            inBackground: inBackground
         )
     }
 
@@ -29,8 +31,12 @@ public enum MessageSender {
         to app: NSRunningApplication,
         window: AXUIElement,
         inputElement: AXUIElement?,
-        restorePreviousApp: Bool = false
-    ) {
+        restorePreviousApp: Bool = false,
+        inBackground: Bool = false
+    ) -> Bool {
+        if inBackground {
+            return sendViaAccessibility(message, to: app, window: window, input: inputElement)
+        }
         let previousApp = restorePreviousApp ? NSWorkspace.shared.frontmostApplication : nil
 
         // 1. Activate the app and raise the specific target window.
@@ -41,6 +47,7 @@ public enum MessageSender {
         }
         _ = AXUIElementPerformAction(window, kAXRaiseAction as CFString)
         Thread.sleep(forTimeInterval: 0.35)
+        guard app.isActive else { return false }
 
         // 2. Focus the detected composer input element if available.
         if let input = inputElement {
@@ -58,11 +65,15 @@ public enum MessageSender {
         let temporaryChangeCount = pasteboard.changeCount
         Thread.sleep(forTimeInterval: 0.08)
 
-        postKeyPress(keyCode: kVKAnsiV, flags: .maskCommand)
-        Thread.sleep(forTimeInterval: 0.18)
-
-        postKeyPress(keyCode: kVKReturn)
-        Thread.sleep(forTimeInterval: 0.25)
+        if app.isActive {
+            postKeyPress(keyCode: kVKAnsiV, flags: .maskCommand)
+            Thread.sleep(forTimeInterval: 0.18)
+        }
+        let sent = app.isActive
+        if sent {
+            postKeyPress(keyCode: kVKReturn)
+            Thread.sleep(forTimeInterval: 0.25)
+        }
 
         // 5. Restore the original pasteboard contents.
         if pasteboard.changeCount == temporaryChangeCount {
@@ -70,13 +81,41 @@ public enum MessageSender {
         }
 
         // 6. Optionally restore focus to the user's previous frontmost application.
-        if let prev = previousApp, prev.processIdentifier != app.processIdentifier {
+        if app.isActive, let prev = previousApp, prev.processIdentifier != app.processIdentifier {
             if #available(macOS 14.0, *) {
                 prev.activate()
             } else {
                 prev.activate(options: .activateIgnoringOtherApps)
             }
         }
+        return sent
+    }
+
+    private static func sendViaAccessibility(
+        _ message: String,
+        to app: NSRunningApplication,
+        window: AXUIElement,
+        input: AXUIElement?
+    ) -> Bool {
+        guard let input else { return false }
+        let (_, valueError) = AXHelpers.copyAttributeWithError(input, kAXValueAttribute)
+        guard valueError == .noValue || AXHelpers.copyString(input, kAXValueAttribute) == "" else { return false }
+        guard AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, message as CFString) == .success else {
+            return false
+        }
+
+        let snapshot = WindowInspector.inspectWindow(window, in: app)
+        if AXHelpers.copyString(input, kAXValueAttribute) == message,
+           let button = snapshot.buttons.first(where: {
+               $0.descriptor.identifier == "send_button" && $0.descriptor.enabled && $0.descriptor.supportsPress
+           }),
+           AXUIElementPerformAction(button.element, kAXPressAction as CFString) == .success {
+            return true
+        }
+        if AXHelpers.copyString(input, kAXValueAttribute) == message {
+            _ = AXUIElementSetAttributeValue(input, kAXValueAttribute as CFString, "" as CFString)
+        }
+        return false
     }
 
     private static func postKeyPress(keyCode: CGKeyCode, flags: CGEventFlags = []) {
