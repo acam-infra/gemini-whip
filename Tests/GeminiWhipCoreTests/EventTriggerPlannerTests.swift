@@ -53,6 +53,24 @@ final class EventTriggerPlannerTests: XCTestCase {
         XCTAssertEqual(planner.pendingEventCount, 0)
     }
 
+    func testElementDestructionBurstWaitsForDebounce() {
+        var planner = EventTriggerPlanner()
+        let t0 = Date(timeIntervalSince1970: 2_500)
+        planner.recordScanCompleted(at: t0)
+
+        let firstEvent = t0.addingTimeInterval(0.30)
+        let lastEvent = t0.addingTimeInterval(0.40)
+        planner.recordEvent(.windowDestroyed, at: firstEvent)
+        planner.recordEvent(.windowDestroyed, at: lastEvent)
+        let deadline = lastEvent.addingTimeInterval(0.25)
+
+        XCTAssertEqual(planner.nextDecision(at: lastEvent), .wait(until: deadline))
+        XCTAssertEqual(
+            planner.nextDecision(at: deadline),
+            .scanNow(reason: .debouncedEvents(count: 2, lastKind: .windowDestroyed))
+        )
+    }
+
     func testHighPrioritySheetCreatedFastTracksScan() {
         var planner = EventTriggerPlanner(
             debounceSeconds: 0.50,
