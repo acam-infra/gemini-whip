@@ -78,6 +78,10 @@ public struct LocalizationCatalog: Sendable {
     public let permissionLabels: [PermissionAction: Set<String>]
     public let permissionAccessibilityTemplates: [PermissionAction: [FormatTemplate]]
     public let permissionHelpTemplates: [PermissionAction: [FormatTemplate]]
+    public let sidebarNeedsAttentionLabels: Set<String>
+    public let sidebarInProgressLabels: Set<String>
+    public let sidebarUnreadLabels: Set<String>
+    public let sidebarFailedLabels: Set<String>
 
     /// Known Gemini.app `.strings` keys mapped to semantic categories.
     enum Keys {
@@ -92,6 +96,27 @@ public struct LocalizationCatalog: Sendable {
             "YOUR_GEMINI_VEGA_STOP",
             "YOUR_GEMINI_VEGA_STOP_HELP",
             "AGENT_BROWSER_STOP",
+        ]
+
+        static let sidebarNeedsAttentionSharedKeys: [String] = [
+            "CONVERSATION_STATUS_BADGE_NEEDS_ATTENTION_A11Y_VALUE",
+        ]
+
+        static let sidebarNeedsAttentionAppKeys: [String] = [
+            "SIDEBAR_TASK_BADGE_NEEDS_ATTENTION",
+        ]
+
+        static let sidebarInProgressSharedKeys: [String] = [
+            "CONVERSATION_STATUS_BADGE_IN_PROGRESS_A11Y_VALUE",
+        ]
+
+        static let sidebarUnreadSharedKeys: [String] = [
+            "CONVERSATION_STATUS_BADGE_UNREAD_A11Y_VALUE",
+            "GEMINI_SIDEBAR_ROW_UNREAD_ACCESSIBILITY_LABEL",
+        ]
+
+        static let sidebarFailedSharedKeys: [String] = [
+            "CONVERSATION_STATUS_BADGE_FAILED_A11Y_VALUE",
         ]
 
         static let stopSharedKeys: [String] = [
@@ -120,6 +145,7 @@ public struct LocalizationCatalog: Sendable {
                 "COMPUTER_CONTROL_ALLOW",
                 "AGENT_BROWSER_PERMISSION_ALLOW",
                 "AGENT_BROWSER_SITE_APPROVAL_ALLOW",
+                "AGENT_BROWSER_APPROVAL_PILL_TITLE",
                 "CONNECTED_FOLDERS_ALLOW_BUTTON",
                 "CUSTOM_MCP_CONSENT_ALLOW_BUTTON",
                 "PERSISTENT_COMPUTER_USE_WARNING_ALLOW_BUTTON",
@@ -188,6 +214,10 @@ public struct LocalizationCatalog: Sendable {
     ) -> LocalizationCatalog {
         var stopSet = Set(FallbackStrings.stopLabels.map(TextNormalizer.normalize))
         var excludedStopSet = Set(FallbackStrings.excludedStopLabels.map(TextNormalizer.normalize))
+        var sidebarNeedsAttentionSet = Set(FallbackStrings.sidebarNeedsAttentionLabels.map(TextNormalizer.normalize))
+        var sidebarInProgressSet = Set(FallbackStrings.sidebarInProgressLabels.map(TextNormalizer.normalize))
+        var sidebarUnreadSet = Set(FallbackStrings.sidebarUnreadLabels.map(TextNormalizer.normalize))
+        var sidebarFailedSet = Set(FallbackStrings.sidebarFailedLabels.map(TextNormalizer.normalize))
         var permLabels: [PermissionAction: Set<String>] = [:]
         var axTemplateSets: [PermissionAction: Set<FormatTemplate>] = [:]
         var helpTemplateSets: [PermissionAction: Set<FormatTemplate>] = [:]
@@ -223,6 +253,21 @@ public struct LocalizationCatalog: Sendable {
                 }
                 for key in Keys.excludedStopSharedKeys {
                     if let val = sharedTable[key] { excludedStopSet.insert(TextNormalizer.normalize(val)) }
+                }
+                for key in Keys.sidebarNeedsAttentionSharedKeys {
+                    if let val = sharedTable[key] { sidebarNeedsAttentionSet.insert(TextNormalizer.normalize(val)) }
+                }
+                for key in Keys.sidebarNeedsAttentionAppKeys {
+                    if let val = appTable[key] { sidebarNeedsAttentionSet.insert(TextNormalizer.normalize(val)) }
+                }
+                for key in Keys.sidebarInProgressSharedKeys {
+                    if let val = sharedTable[key] { sidebarInProgressSet.insert(TextNormalizer.normalize(val)) }
+                }
+                for key in Keys.sidebarUnreadSharedKeys {
+                    if let val = sharedTable[key] { sidebarUnreadSet.insert(TextNormalizer.normalize(val)) }
+                }
+                for key in Keys.sidebarFailedSharedKeys {
+                    if let val = sharedTable[key] { sidebarFailedSet.insert(TextNormalizer.normalize(val)) }
                 }
 
                 for action in PermissionAction.allCases {
@@ -276,7 +321,11 @@ public struct LocalizationCatalog: Sendable {
             excludedStopLabels: excludedStopSet,
             permissionLabels: permLabels,
             permissionAccessibilityTemplates: axTemplates,
-            permissionHelpTemplates: helpTemplates
+            permissionHelpTemplates: helpTemplates,
+            sidebarNeedsAttentionLabels: sidebarNeedsAttentionSet,
+            sidebarInProgressLabels: sidebarInProgressSet,
+            sidebarUnreadLabels: sidebarUnreadSet,
+            sidebarFailedLabels: sidebarFailedSet
         )
     }
 

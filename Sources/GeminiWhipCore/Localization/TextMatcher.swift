@@ -145,6 +145,28 @@ public struct PermissionMatch: Sendable, Equatable {
     }
 }
 
+
+/// Native status badge exposed on `sidebar.conversation.*` buttons in `Gemini.app`.
+public enum SidebarConversationStatus: String, Equatable, Sendable {
+    case needsAttention = "needs-attention"
+    case inProgress = "in-progress"
+    case failed = "failed"
+    case unread = "unread"
+}
+
+/// Matched sidebar conversation row with its extracted conversation ID and status badge.
+public struct SidebarConversationMatch: Equatable, Sendable {
+    public let conversationID: String
+    public let status: SidebarConversationStatus
+    public let rawLabel: String
+
+    public init(conversationID: String, status: SidebarConversationStatus, rawLabel: String) {
+        self.conversationID = conversationID
+        self.status = status
+        self.rawLabel = rawLabel
+    }
+}
+
 public struct StopMatch: Sendable, Equatable {
     public let matchedText: String
     public let reason: String
@@ -312,5 +334,60 @@ public struct ButtonMatcher: Sendable {
         case .deny:
             return !hasCmd && (normalizedHelp.contains("(esc") || normalizedHelp.contains("escape"))
         }
+    }
+
+    /// Inspects a `sidebar.conversation.*` button to detect native status badges
+    /// (such as "Needs attention" / "需要注意", "In progress" / "进行中", "Unread" / "未读", "Failed" / "失败").
+    public func matchSidebarConversation(_ button: ButtonDescriptor) -> SidebarConversationMatch? {
+        guard button.enabled else { return nil }
+        let prefix = "sidebar.conversation."
+        guard button.identifier.hasPrefix(prefix) else { return nil }
+        let convID = String(button.identifier.dropFirst(prefix.count))
+        guard !convID.isEmpty else { return nil }
+
+        let candidates = button.allTexts
+        guard !candidates.isEmpty else { return nil }
+
+        func matchesBadge(_ normalizedText: String, badges: Set<String>) -> Bool {
+            for badge in badges where !badge.isEmpty {
+                if normalizedText == badge
+                    || normalizedText.hasSuffix(", \(badge)")
+                    || normalizedText.hasSuffix("，\(badge)")
+                    || normalizedText.hasSuffix("、\(badge)")
+                    || normalizedText.hasSuffix(" \(badge)")
+                    || normalizedText.contains(", \(badge),")
+                    || normalizedText.contains("，\(badge)，")
+                {
+                    return true
+                }
+            }
+            return false
+        }
+
+        for raw in candidates {
+            let norm = TextNormalizer.normalize(raw)
+            if matchesBadge(norm, badges: catalog.sidebarNeedsAttentionLabels) {
+                return SidebarConversationMatch(conversationID: convID, status: .needsAttention, rawLabel: raw)
+            }
+        }
+        for raw in candidates {
+            let norm = TextNormalizer.normalize(raw)
+            if matchesBadge(norm, badges: catalog.sidebarInProgressLabels) {
+                return SidebarConversationMatch(conversationID: convID, status: .inProgress, rawLabel: raw)
+            }
+        }
+        for raw in candidates {
+            let norm = TextNormalizer.normalize(raw)
+            if matchesBadge(norm, badges: catalog.sidebarFailedLabels) {
+                return SidebarConversationMatch(conversationID: convID, status: .failed, rawLabel: raw)
+            }
+        }
+        for raw in candidates {
+            let norm = TextNormalizer.normalize(raw)
+            if matchesBadge(norm, badges: catalog.sidebarUnreadLabels) {
+                return SidebarConversationMatch(conversationID: convID, status: .unread, rawLabel: raw)
+            }
+        }
+        return nil
     }
 }

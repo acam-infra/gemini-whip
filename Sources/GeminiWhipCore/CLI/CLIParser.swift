@@ -93,6 +93,14 @@ public enum CLIParser {
                 opts.maxStaleSends = try requireNonNegativeInt(arg, args: args, index: &idx)
             case "--restore-focus":
                 opts.restoreFocus = true
+            case "--follow-sidebar":
+                opts.followSidebar = true
+            case "--stall-timeout":
+                opts.stallTimeoutSeconds = try requireNonNegativeDouble(arg, args: args, index: &idx)
+            case "--max-stall-recoveries":
+                opts.maxStallRecoveries = try requireNonNegativeInt(arg, args: args, index: &idx)
+            case "--wake-grace":
+                opts.wakeGraceSeconds = try requireNonNegativeDouble(arg, args: args, index: &idx)
             default:
                 throw CLIParseError.unknownFlag(arg)
             }
@@ -362,6 +370,10 @@ public enum CLIParser {
                   --send-spacing <sec>     Minimum spacing between foreground sends across tasks (default: 1.5)
                   --max-stale <count>      Pause a task after N consecutive sends with unchanged content hash (default: 0 = off)
                   --restore-focus          Restore previous frontmost app after sending a continue message
+                  --follow-sidebar         Auto-click sidebar conversations marked "Needs attention" / "需要注意"
+                  --stall-timeout <sec>    Stop & recover a stalled working step after N seconds unchanged (default: 0 = off)
+                  --max-stall-recoveries N Maximum stall recoveries per task (default: 3)
+                  --wake-grace <sec>       Grace cooldown after system sleep/wake before acting (default: 8.0)
 
             Loop & global options:
               -i, --interval <sec>         Polling interval in seconds (default: 0.75)

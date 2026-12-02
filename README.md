@@ -78,7 +78,10 @@ Run `gemini-whip --help` or `gemini-whip <command> --help` for the full option l
 - **Stale-hash circuit breaker (`--max-stale <N>`)**: Automatically pauses a task if `N` consecutive continue sends produce no UI content hash change, preventing infinite loops on completed tasks.
 - **Focus restoration (`--restore-focus`)**: Restores your previous frontmost application after sending a continue message.
 
+- **Sidebar needs-attention follow (`--follow-sidebar`)**: Detects `sidebar.conversation.*` items marked with Gemini.app's native `CONVERSATION_STATUS_BADGE_NEEDS_ATTENTION_A11Y_VALUE` ("Needs attention" / "需要注意") badge, clicks into them with cooldown and post-switch hydration grace, and approves/continues without cycling through idle history.
+- **Step-stall recovery (`--stall-timeout <sec>`, `--max-stall-recoveries <N>`) & Sleep/wake guard (`--wake-grace <sec>`)**: Interrupts a stalled working step via Stop + Continue (budget-capped) and suppresses false triggers immediately after macOS sleep/wake gaps.
+
 ```bash
 # Monitor all open Gemini windows with AXObserver event-driven triggering + 2s heartbeat fallback
-gemini-whip run --all-windows --event-driven --message "继续" --idle 4 --max-stale 2 --restore-focus
+gemini-whip run --all-windows --event-driven --follow-sidebar --stall-timeout 600 --message "继续" --idle 4 --max-stale 2 --restore-focus
 ```

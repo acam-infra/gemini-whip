@@ -113,6 +113,10 @@ final class CLIParserTests: XCTestCase {
             "--send-spacing", "1.8",
             "--max-stale", "2",
             "--restore-focus",
+            "--follow-sidebar",
+            "--stall-timeout", "600",
+            "--max-stall-recoveries", "3",
+            "--wake-grace", "10",
         ])
 
         guard case .run(_, let opts) = cmd else {
@@ -125,5 +129,9 @@ final class CLIParserTests: XCTestCase {
         XCTAssertEqual(opts.globalSendSpacingSeconds, 1.8)
         XCTAssertEqual(opts.maxStaleSends, 2)
         XCTAssertTrue(opts.restoreFocus)
+        XCTAssertTrue(opts.followSidebar)
+        XCTAssertEqual(opts.stallTimeoutSeconds, 600.0)
+        XCTAssertEqual(opts.maxStallRecoveries, 3)
+        XCTAssertEqual(opts.wakeGraceSeconds, 10.0)
     }
 }

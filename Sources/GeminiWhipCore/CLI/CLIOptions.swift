@@ -68,6 +68,10 @@ public struct RunOptions: Equatable, Sendable {
     public var globalSendSpacingSeconds: TimeInterval = 1.5
     public var maxStaleSends: Int = 0
     public var restoreFocus: Bool = false
+    public var followSidebar: Bool = false
+    public var stallTimeoutSeconds: TimeInterval = 0
+    public var maxStallRecoveries: Int = 3
+    public var wakeGraceSeconds: TimeInterval = 8.0
     public var approval: ApprovalOptions = ApprovalOptions()
     public var autoContinue: ContinueOptions = ContinueOptions()
 

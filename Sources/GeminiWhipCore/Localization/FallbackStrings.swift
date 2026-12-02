@@ -186,4 +186,29 @@ public enum FallbackStrings {
             return ["%@ (Esc)", "%@（Esc キー）", "%@(Esc)", "%@ (Échap)"]
         }
     }
+
+    /// Fallback localized accessibility suffix/badge strings indicating a sidebar conversation needs attention.
+    public static let sidebarNeedsAttentionLabels: [String] = [
+        "Needs attention", "需要注意", "需要处理", "要注意", "주의 필요",
+        "Erfordert Aufmerksamkeit", "Nécessite votre attention", "Requiere atención",
+        "Requer atenção", "Richiede attenzione", "Требует внимания",
+    ]
+
+    /// Fallback localized accessibility strings indicating a sidebar conversation is actively in progress.
+    public static let sidebarInProgressLabels: [String] = [
+        "In progress", "进行中", "進行中", "進行中", "진행 중",
+        "In Bearbeitung", "En cours", "En curso", "Em andamento", "In corso", "Выполняется",
+    ]
+
+    /// Fallback localized accessibility strings indicating a sidebar conversation is unread.
+    public static let sidebarUnreadLabels: [String] = [
+        "Unread", "未读", "未讀", "未読", "읽지 않음",
+        "Ungelesen", "Non lu", "No leído", "Não lida", "Non letto", "Непрочитано",
+    ]
+
+    /// Fallback localized accessibility strings indicating a sidebar conversation failed.
+    public static let sidebarFailedLabels: [String] = [
+        "Failed", "失败", "失敗", "실패",
+        "Fehlgeschlagen", "Échec", "Error", "Falhou", "Non riuscito", "Ошибка",
+    ]
 }

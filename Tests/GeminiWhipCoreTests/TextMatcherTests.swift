@@ -94,4 +94,38 @@ final class TextMatcherTests: XCTestCase {
         XCTAssertNil(matcher.matchStopButton(ButtonDescriptor(descriptionText: "停止朗读")))
         XCTAssertNil(matcher.matchStopButton(ButtonDescriptor(descriptionText: "読み上げを停止")))
     }
+
+    func testSidebarConversationStatusMatching() {
+        let matcher = ButtonMatcher(catalog: fallbackCatalog)
+
+        let zhAttention = ButtonDescriptor(
+            identifier: "sidebar.conversation.c_448b36e101bb748b",
+            title: "“Safierier 油猴脚本兼容性测试”，需要注意"
+        )
+        let zhMatch = matcher.matchSidebarConversation(zhAttention)
+        XCTAssertEqual(zhMatch?.conversationID, "c_448b36e101bb748b")
+        XCTAssertEqual(zhMatch?.status, .needsAttention)
+
+        let enAttention = ButtonDescriptor(
+            identifier: "sidebar.conversation.c_abc123",
+            descriptionText: "Deploy pipeline, Needs attention"
+        )
+        XCTAssertEqual(matcher.matchSidebarConversation(enAttention)?.status, .needsAttention)
+
+        let inProg = ButtonDescriptor(
+            identifier: "sidebar.conversation.c_run1",
+            title: "Deep research，进行中"
+        )
+        XCTAssertEqual(matcher.matchSidebarConversation(inProg)?.status, .inProgress)
+
+        let plainHistory = ButtonDescriptor(
+            identifier: "sidebar.conversation.c_plain",
+            title: "Multica 项目进展评估"
+        )
+        XCTAssertNil(matcher.matchSidebarConversation(plainHistory))
+
+        // Non-sidebar buttons must not match
+        let nonSidebar = ButtonDescriptor(identifier: "other.btn", title: "Needs attention")
+        XCTAssertNil(matcher.matchSidebarConversation(nonSidebar))
+    }
 }

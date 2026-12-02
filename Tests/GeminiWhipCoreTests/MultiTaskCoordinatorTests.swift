@@ -272,4 +272,95 @@ final class MultiTaskCoordinatorTests: XCTestCase {
         XCTAssertEqual(r3.actions, [.sendContinue(taskID: taskB, message: "Continue", nextSendNumber: 1)])
         XCTAssertFalse(coordinator.allTrackedTasksExhausted)
     }
+
+    func testSleepWakeGapTriggersGracePeriodAndResetsTimers() {
+        var coordinator = MultiTaskCoordinator(config: MultiTaskConfig(
+            idleConfirmSeconds: 2.0,
+            sendIfInitiallyIdle: true,
+            sleepGapThresholdSeconds: 60.0,
+            wakeGraceSeconds: 8.0
+        ))
+        let taskA = TaskTargetID.window(pid: 600, windowID: 1)
+        let t0 = Date(timeIntervalSince1970: 60_000)
+
+        _ = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, contentHash: 1)], matcher: matcher, now: t0)
+
+        // Simulate 120s laptop sleep gap (> 60s threshold)
+        let wake = t0.addingTimeInterval(120)
+        let rWake = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, contentHash: 1)], matcher: matcher, now: wake)
+        XCTAssertTrue(rWake.actions.isEmpty)
+        XCTAssertEqual(rWake.events, [.wakeGraceEntered(gapSeconds: 120, graceSeconds: 8.0)])
+
+        // Still inside 8s wake grace window -> zero actions emitted
+        let rDuringGrace = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, contentHash: 1)], matcher: matcher, now: wake.addingTimeInterval(5))
+        XCTAssertTrue(rDuringGrace.actions.isEmpty)
+    }
+
+    func testStepStallTimeoutStopsAndRecoversWithBudgetCap() {
+        var coordinator = MultiTaskCoordinator(config: MultiTaskConfig(
+            idleConfirmSeconds: 2.0,
+            continueCooldownSeconds: 2.0,
+            maxSendCountPerTask: 0,
+            globalSendSpacingSeconds: 0.5,
+            sleepGapThresholdSeconds: 0, // disable sleep-gap guard for simulated long stall test
+            stallTimeoutSeconds: 600.0,
+            maxStallRecoveriesPerTask: 1
+        ))
+        let taskA = TaskTargetID.window(pid: 700, windowID: 1)
+        let stopBtn = ButtonDescriptor(descriptionText: "Stop response")
+        let t0 = Date(timeIntervalSince1970: 70_000)
+
+        // Working with frozen hash 999
+        _ = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, buttons: [stopBtn], contentHash: 999)], matcher: matcher, now: t0)
+
+        // At t0 + 601s -> triggers Stop button click for stall recovery #1
+        let rStall = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, buttons: [stopBtn], contentHash: 999)], matcher: matcher, now: t0.addingTimeInterval(601))
+        XCTAssertEqual(rStall.actions, [.stopStalledTask(taskID: taskA, buttonIndex: 0, recoveryNumber: 1)])
+        coordinator.recordStallStopCompleted(taskID: taskA, now: t0.addingTimeInterval(601))
+
+        // Stop button disappears -> automatically enqueues recovery Continue
+        let rRecover = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, buttons: [], contentHash: 999)], matcher: matcher, now: t0.addingTimeInterval(603))
+        XCTAssertEqual(rRecover.actions, [.sendContinue(taskID: taskA, message: "Continue", nextSendNumber: 1)])
+        coordinator.recordContinueSent(taskID: taskA, now: t0.addingTimeInterval(603), preSendContentHash: 999, postSendContentHash: 1000)
+
+        // Second stall hits maxStallRecoveriesPerTask = 1 -> emits exhausted event, does NOT click Stop again
+        _ = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, buttons: [stopBtn], contentHash: 1000)], matcher: matcher, now: t0.addingTimeInterval(605))
+        let rExhausted = coordinator.tick(snapshots: [TaskSnapshot(id: taskA, buttons: [stopBtn], contentHash: 1000)], matcher: matcher, now: t0.addingTimeInterval(1210))
+        XCTAssertTrue(rExhausted.actions.isEmpty)
+        XCTAssertTrue(rExhausted.events.contains(.stallRecoveryExhausted(taskID: taskA, maxRecoveries: 1)))
+    }
+
+    func testSidebarNeedsAttentionAutoSwitchWithCooldownAndHydration() {
+        var coordinator = MultiTaskCoordinator(config: MultiTaskConfig(
+            enableSidebarFollow: true,
+            sidebarSwitchCooldownSeconds: 3.0,
+            postSwitchHydrationSeconds: 1.5
+        ))
+        let win = TaskTargetID.window(pid: 800, windowID: 1)
+        let attentionBtn = ButtonDescriptor(
+            identifier: "sidebar.conversation.c_448b36e101bb748b",
+            title: "“Safierier 油猴脚本兼容性测试”，需要注意"
+        )
+        let t0 = Date(timeIntervalSince1970: 80_000)
+
+        // Idle window sees a sidebar conversation needing attention -> clicks it
+        let r0 = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [attentionBtn], contentHash: 1)], matcher: matcher, now: t0)
+        XCTAssertEqual(r0.actions, [.focusSidebarConversation(taskID: win, buttonIndex: 0, conversationID: "c_448b36e101bb748b")])
+        coordinator.recordSidebarSwitchCompleted(taskID: win, now: t0)
+
+        // Inside 1.5s hydration window -> holds all actions even if an Allow button flashes mid-render
+        let allowBtn = ButtonDescriptor(descriptionText: "Allow, keyboard shortcut Command Return")
+        let rHydrating = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [allowBtn, attentionBtn], contentHash: 2)], matcher: matcher, now: t0.addingTimeInterval(0.8))
+        XCTAssertTrue(rHydrating.actions.isEmpty)
+
+        // After 1.5s hydration settles -> immediately approves the permission button!
+        let rReady = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [allowBtn, attentionBtn], contentHash: 2)], matcher: matcher, now: t0.addingTimeInterval(1.6))
+        XCTAssertEqual(rReady.actions.count, 1)
+        if case .approvePermission(let tid, let idx, _) = rReady.actions[0] {
+            XCTAssertEqual(tid, win)
+            XCTAssertEqual(idx, 0)
+        } else {
+            XCTFail("Expected approvePermission after hydration settled")
+        }
+    }
 }

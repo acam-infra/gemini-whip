@@ -46,7 +46,7 @@ public final class Runner {
     // MARK: - Unified Run Mode
 
     private func executeRun(global: GlobalOptions, opts: RunOptions) -> Int32 {
-        if opts.allWindows || opts.eventDriven {
+        if opts.allWindows || opts.eventDriven || opts.followSidebar || opts.stallTimeoutSeconds > 0 {
             return executeMultiTaskRun(global: global, opts: opts)
         }
         let logger = Logger(quiet: global.quiet, debugEnabled: global.debug, noColor: global.noColor)
@@ -215,6 +215,7 @@ public final class Runner {
         let coordinatorConfig = MultiTaskConfig(
             enableApprove: opts.enableApprove,
             enableContinue: opts.enableContinue,
+            enableSidebarFollow: opts.followSidebar,
             approvalAction: opts.approval.action,
             customApprovalLabels: opts.approval.customLabels,
             approvalContainsMatch: opts.approval.containsMatch,
@@ -227,7 +228,10 @@ public final class Runner {
             sendIfInitiallyIdle: opts.autoContinue.sendIfInitiallyIdle,
             globalSendSpacingSeconds: opts.globalSendSpacingSeconds,
             missingGraceSeconds: max(5.0, opts.interval * 4.0),
-            maxStaleSendsPerTask: opts.maxStaleSends
+            maxStaleSendsPerTask: opts.maxStaleSends,
+            wakeGraceSeconds: opts.wakeGraceSeconds,
+            stallTimeoutSeconds: opts.stallTimeoutSeconds,
+            maxStallRecoveriesPerTask: opts.maxStallRecoveries
         )
         var coordinator = MultiTaskCoordinator(config: coordinatorConfig)
         var planner = EventTriggerPlanner(
@@ -249,6 +253,8 @@ public final class Runner {
 
         var summaryParts: [String] = []
         if opts.allWindows { summaryParts.append("multi-window") }
+        if opts.followSidebar { summaryParts.append("follow-sidebar") }
+        if opts.stallTimeoutSeconds > 0 { summaryParts.append("stall-recovery=\(Int(opts.stallTimeoutSeconds))s") }
         if opts.eventDriven {
             summaryParts.append("event-driven(debounce=\(opts.debounceSeconds)s, heartbeat=\(opts.heartbeatSeconds)s)")
         }
@@ -364,6 +370,10 @@ public final class Runner {
                         logger.info("[\(tid)] Reached maximum auto-continue sends (\(max)).")
                     case .pausedStaleHash(let tid, let count):
                         logger.warn("[\(tid)] Paused after \(count) consecutive sends with unchanged content.")
+                    case .stallRecoveryExhausted(let tid, let maxRec):
+                        logger.warn("[\(tid)] Exhausted step-stall recovery budget (\(maxRec)).")
+                    case .wakeGraceEntered(let gap, let grace):
+                        logger.info("Detected sleep/freeze gap (\(String(format: "%.0f", gap))s); entering \(String(format: "%.1f", grace))s wake grace period.")
                     case .taskRemoved(let tid):
                         if global.debug { logger.debug("[\(tid)] Window closed; pruned task state.") }
                     }
@@ -392,6 +402,44 @@ public final class Runner {
                                 logger.success("[\(tid)] Approved #\(coordinator.totalApprovalCount) via \(clickResult.method)\(detailSuffix) (\(match.reason)): \(button.descriptor.summary)")
                             } else {
                                 logger.error("[\(tid)] Failed to click permission button (\(clickResult.detail ?? clickResult.method)): \(button.descriptor.summary)")
+                            }
+                        }
+
+                    case .stopStalledTask(let tid, let btnIdx, let recNum):
+                        guard let entry = entryByID[tid],
+                              let rawSnap = rawSnapshotByID[tid],
+                              btnIdx < rawSnap.buttons.count
+                        else { continue }
+                        let button = rawSnap.buttons[btnIdx]
+                        if global.dryRun {
+                            coordinator.recordStallStopCompleted(taskID: tid, now: Date())
+                            logger.info("[dry-run] [\(tid)] Would click Stop for stall recovery #\(recNum): \(button.descriptor.summary)")
+                        } else {
+                            let clickResult = ButtonClicker.click(button, in: entry.app, mouseFallback: opts.approval.mouseFallback)
+                            if clickResult.succeeded {
+                                coordinator.recordStallStopCompleted(taskID: tid, now: Date())
+                                logger.warn("[\(tid)] Clicked Stop for stall recovery #\(recNum) via \(clickResult.method); will send continue once stopped.")
+                            } else {
+                                logger.error("[\(tid)] Failed to click Stop for stall recovery #\(recNum): \(clickResult.detail ?? clickResult.method)")
+                            }
+                        }
+
+                    case .focusSidebarConversation(let tid, let btnIdx, let convID):
+                        guard let entry = entryByID[tid],
+                              let rawSnap = rawSnapshotByID[tid],
+                              btnIdx < rawSnap.buttons.count
+                        else { continue }
+                        let button = rawSnap.buttons[btnIdx]
+                        if global.dryRun {
+                            coordinator.recordSidebarSwitchCompleted(taskID: tid, now: Date())
+                            logger.info("[dry-run] [\(tid)] Would focus sidebar needs-attention conversation \(convID): \(button.descriptor.summary)")
+                        } else {
+                            let clickResult = ButtonClicker.click(button, in: entry.app, mouseFallback: opts.approval.mouseFallback)
+                            if clickResult.succeeded {
+                                coordinator.recordSidebarSwitchCompleted(taskID: tid, now: Date())
+                                logger.info("[\(tid)] Focused sidebar needs-attention conversation \(convID) via \(clickResult.method).")
+                            } else {
+                                logger.error("[\(tid)] Failed to focus sidebar conversation \(convID): \(clickResult.detail ?? clickResult.method)")
                             }
                         }
 
@@ -609,6 +657,9 @@ public final class Runner {
             var tags: [String] = []
             if let stop = matcher.matchStopButton(btn.descriptor) {
                 tags.append("STOP:\(stop.reason)")
+            }
+            if let side = matcher.matchSidebarConversation(btn.descriptor) {
+                tags.append("SIDEBAR:\(side.status.rawValue)")
             }
             if let perm = matcher.matchPermissionButton(
                 btn.descriptor,
