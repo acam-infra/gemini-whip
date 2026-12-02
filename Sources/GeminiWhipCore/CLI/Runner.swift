@@ -448,7 +448,7 @@ public final class Runner {
                             ) {
                                 // A native sidebar AXPress can switch views while returning attributeUnsupported.
                                 for _ in 0..<6 {
-                                    interruptibleSleep(0.20)
+                                    self.interruptibleSleep(0.20)
                                     if let title = AXHelpers.copyString(entry.window, kAXTitleAttribute),
                                        sidebar.matchesWindowTitle(title)
                                     {

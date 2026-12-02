@@ -343,6 +343,14 @@ final class MultiTaskCoordinatorTests: XCTestCase {
         )
         let t0 = Date(timeIntervalSince1970: 80_000)
 
+        let alreadyOpen = coordinator.tick(
+            snapshots: [TaskSnapshot(
+                id: win, title: "Gemini - Safierier 油猴脚本兼容性测试", buttons: [attentionBtn], contentHash: 1
+            )],
+            matcher: matcher, now: t0
+        )
+        XCTAssertTrue(alreadyOpen.actions.isEmpty)
+
         // Idle window sees a sidebar conversation needing attention -> clicks it
         let r0 = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [attentionBtn], contentHash: 1)], matcher: matcher, now: t0)
         XCTAssertEqual(r0.actions, [.focusSidebarConversation(taskID: win, buttonIndex: 0, conversationID: "c_448b36e101bb748b")])
