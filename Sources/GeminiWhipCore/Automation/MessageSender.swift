@@ -55,6 +55,7 @@ public enum MessageSender {
         // 4. Write message and paste via Cmd+V (works reliably for all Unicode / CJK / emoji text).
         pasteboard.clearContents()
         pasteboard.setString(message, forType: .string)
+        let temporaryChangeCount = pasteboard.changeCount
         Thread.sleep(forTimeInterval: 0.08)
 
         postKeyPress(keyCode: kVKAnsiV, flags: .maskCommand)
@@ -64,7 +65,9 @@ public enum MessageSender {
         Thread.sleep(forTimeInterval: 0.25)
 
         // 5. Restore the original pasteboard contents.
-        restorePasteboard(pasteboard, from: savedSnapshot)
+        if pasteboard.changeCount == temporaryChangeCount {
+            restorePasteboard(pasteboard, from: savedSnapshot)
+        }
 
         // 6. Optionally restore focus to the user's previous frontmost application.
         if let prev = previousApp, prev.processIdentifier != app.processIdentifier {
@@ -114,8 +117,8 @@ public enum MessageSender {
     }
 
     private static func restorePasteboard(_ pasteboard: NSPasteboard, from snapshot: PasteboardSnapshot) {
-        guard !snapshot.items.isEmpty else { return }
         pasteboard.clearContents()
+        guard !snapshot.items.isEmpty else { return }
         var restoredItems: [NSPasteboardItem] = []
         for entry in snapshot.items {
             let item = NSPasteboardItem()
