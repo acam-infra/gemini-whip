@@ -69,7 +69,7 @@ public struct MultiTaskConfig: Equatable, Sendable {
     public var stallTimeoutSeconds: TimeInterval
     /// Maximum automatic stall recoveries per task before halting recovery.
     public var maxStallRecoveriesPerTask: Int
-    /// Minimum cooldown between sidebar needs-attention conversation switches.
+    /// Minimum cooldown between sidebar switches and time to confirm a badge has cleared.
     public var sidebarSwitchCooldownSeconds: TimeInterval
     /// Post-switch hydration wait before evaluating buttons/hashes in the newly focused conversation.
     public var postSwitchHydrationSeconds: TimeInterval
@@ -221,6 +221,8 @@ public struct MultiTaskCoordinator: Sendable {
     public private(set) var totalContinueSendCount: Int
     public private(set) var totalStallRecoveryCount: Int
     public private(set) var totalSidebarSwitchCount: Int
+    private var handledSidebarBadges: Set<String> = []
+    private var sidebarBadgeClearingSince: [String: Date] = [:]
 
     public init(config: MultiTaskConfig = MultiTaskConfig()) {
         self.config = config
@@ -239,7 +241,8 @@ public struct MultiTaskCoordinator: Sendable {
     public mutating func tick(
         snapshots: [TaskSnapshot],
         matcher: ButtonMatcher,
-        now: Date
+        now: Date,
+        allowSidebarSwitching: Bool = true
     ) -> MultiTaskTickResult {
         var actions: [PlannedAction] = []
         var events: [TaskLifecycleEvent] = []
@@ -270,6 +273,10 @@ public struct MultiTaskCoordinator: Sendable {
             return MultiTaskTickResult(actions: [], events: events)
         }
 
+        if config.enableSidebarFollow {
+            updateSidebarBadges(in: snapshots, matcher: matcher, now: now)
+        }
+        var sidebarSwitchPlanned = false
         let visibleIDs = Set(snapshots.map(\.id))
 
         // 1. Prune disappeared tasks after the configured missing grace period.
@@ -406,11 +413,15 @@ public struct MultiTaskCoordinator: Sendable {
 
             // Priority 4: Sidebar needs-attention follow (only when current view has no permission button and no active generation).
             if config.enableSidebarFollow,
+               allowSidebarSwitching,
+               !sidebarSwitchPlanned,
                !hasStop,
                !pendingSendQueue.contains(snapshot.id),
                now.timeIntervalSince(taskState.lastSidebarSwitchDate) >= config.sidebarSwitchCooldownSeconds,
                let attentionRow = findFirstNeedsAttentionSidebarRow(in: snapshot, matcher: matcher)
             {
+                sidebarSwitchPlanned = true
+                handledSidebarBadges.insert(attentionRow.match.conversationID)
                 taskState.lastSidebarSwitchDate = now
                 actions.append(.focusSidebarConversation(
                     taskID: snapshot.id,
@@ -479,6 +490,11 @@ public struct MultiTaskCoordinator: Sendable {
         state.stateMachine.resetForMissingApp()
         tasks[taskID] = state
         totalSidebarSwitchCount += 1
+    }
+
+    /// User input arrived after planning but before the click. Leave the badge eligible next time.
+    public mutating func recordSidebarSwitchDeferred(conversationID: String) {
+        handledSidebarBadges.remove(conversationID)
     }
 
     /// Records that a continue message was sent (or simulated in dry-run) for a specific task.
@@ -571,11 +587,44 @@ public struct MultiTaskCoordinator: Sendable {
     ) -> (index: Int, match: SidebarConversationMatch)? {
         for (idx, desc) in snapshot.buttons.enumerated() {
             if let m = matcher.matchSidebarConversation(desc), m.status == .needsAttention,
+               !handledSidebarBadges.contains(m.conversationID),
                !m.matchesWindowTitle(snapshot.title)
             {
                 return (idx, m)
             }
         }
         return nil
+    }
+
+    /// A row disappearing may just mean the native sidebar scrolled or reloaded.
+    /// Only a visible, non-empty row confirming a cleared badge rearms the conversation.
+    private mutating func updateSidebarBadges(in snapshots: [TaskSnapshot], matcher: ButtonMatcher, now: Date) {
+        guard !handledSidebarBadges.isEmpty else { return }
+        var stillMarked: Set<String> = []
+        var visiblyCleared: Set<String> = []
+        for snapshot in snapshots {
+            for button in snapshot.buttons {
+                guard button.enabled, !button.primaryTexts.isEmpty,
+                      let id = matcher.sidebarConversationID(button), handledSidebarBadges.contains(id)
+                else { continue }
+                if matcher.matchSidebarConversation(button)?.status == .needsAttention {
+                    stillMarked.insert(id)
+                } else {
+                    visiblyCleared.insert(id)
+                }
+            }
+        }
+        visiblyCleared.subtract(stillMarked)
+        sidebarBadgeClearingSince = sidebarBadgeClearingSince.filter { visiblyCleared.contains($0.key) }
+        for id in visiblyCleared {
+            if let since = sidebarBadgeClearingSince[id] {
+                if now.timeIntervalSince(since) >= config.sidebarSwitchCooldownSeconds {
+                    handledSidebarBadges.remove(id)
+                    sidebarBadgeClearingSince.removeValue(forKey: id)
+                }
+            } else {
+                sidebarBadgeClearingSince[id] = now
+            }
+        }
     }
 }

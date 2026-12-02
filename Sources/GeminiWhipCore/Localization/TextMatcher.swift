@@ -351,12 +351,18 @@ public struct ButtonMatcher: Sendable {
     /// Inspects a `sidebar.conversation.*` button to detect native status badges
     /// (such as "Needs attention" / "需要注意", "In progress" / "进行中", "Unread" / "未读", "Failed" / "失败").
     public func matchSidebarConversation(_ button: ButtonDescriptor) -> SidebarConversationMatch? {
-        guard button.enabled else { return nil }
+        guard button.enabled, let convID = sidebarConversationID(button) else { return nil }
+        return matchSidebarStatus(button, conversationID: convID)
+    }
+
+    func sidebarConversationID(_ button: ButtonDescriptor) -> String? {
         let prefix = "sidebar.conversation."
         guard button.identifier.hasPrefix(prefix) else { return nil }
-        let convID = String(button.identifier.dropFirst(prefix.count))
-        guard !convID.isEmpty else { return nil }
+        let id = String(button.identifier.dropFirst(prefix.count))
+        return id.isEmpty ? nil : id
+    }
 
+    private func matchSidebarStatus(_ button: ButtonDescriptor, conversationID: String) -> SidebarConversationMatch? {
         let candidates = button.allTexts.compactMap { raw -> (raw: String, badge: String)? in
             let label = TextNormalizer.normalize(raw)
             // NFKC folds a full-width comma to an ASCII comma. A bare title is not a badge.
@@ -372,7 +378,7 @@ public struct ButtonMatcher: Sendable {
         ]
         for (status, labels) in statuses {
             if let candidate = candidates.first(where: { labels.contains($0.badge) }) {
-                return SidebarConversationMatch(conversationID: convID, status: status, rawLabel: candidate.raw)
+                return SidebarConversationMatch(conversationID: conversationID, status: status, rawLabel: candidate.raw)
             }
         }
         return nil

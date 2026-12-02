@@ -78,7 +78,7 @@ Run `gemini-whip --help` or `gemini-whip <command> --help` for the full option l
 - **Stale-hash circuit breaker (`--max-stale <N>`)**: Automatically pauses a task if `N` consecutive continue sends produce no UI content hash change, preventing infinite loops on completed tasks.
 - **Focus restoration (`--restore-focus`)**: Restores your previous frontmost application after sending a continue message.
 
-- **Sidebar needs-attention follow (`--follow-sidebar`)**: Detects `sidebar.conversation.*` items marked with Gemini.app's native `CONVERSATION_STATUS_BADGE_NEEDS_ATTENTION_A11Y_VALUE` ("Needs attention" / "需要注意") badge, clicks into them with cooldown and post-switch hydration grace, and approves/continues without cycling through idle history.
+- **Sidebar needs-attention follow (`--follow-sidebar`)**: Opens Gemini.app's "Needs attention" / "需要注意" rows with `AXPress` after 20 seconds without mouse or keyboard activity. Each conversation is attempted once until the badge visibly clears and later returns. The selected conversation is given time to load before any approval.
 - **Step-stall recovery (`--stall-timeout <sec>`, `--max-stall-recoveries <N>`) & Sleep/wake guard (`--wake-grace <sec>`)**: Interrupts a stalled working step via Stop + Continue (budget-capped) and suppresses false triggers immediately after macOS sleep/wake gaps.
 
 ```bash

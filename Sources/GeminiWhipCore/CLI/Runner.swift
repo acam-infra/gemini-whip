@@ -1,4 +1,5 @@
 import AppKit
+import CoreGraphics
 import Darwin
 import Foundation
 
@@ -13,6 +14,17 @@ private func handleTerminationSignal(_: Int32) {
 /// button clicking, and auto-continue state transitions.
 public final class Runner {
     private let catalogCache = LocalizationCatalogCache()
+    private static let sidebarUserIdleSeconds: TimeInterval = 20
+
+    private static func userIsIdleForSidebarSwitch() -> Bool {
+        let activity: [CGEventType] = [
+            .keyDown, .keyUp, .flagsChanged, .mouseMoved, .leftMouseDown, .rightMouseDown, .otherMouseDown,
+            .leftMouseDragged, .rightMouseDragged, .otherMouseDragged, .scrollWheel,
+        ]
+        return activity.allSatisfy {
+            CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) >= sidebarUserIdleSeconds
+        }
+    }
 
     public init() {}
 
@@ -364,7 +376,10 @@ public final class Runner {
                 }
 
                 let tickNow = Date()
-                let result = coordinator.tick(snapshots: snapshots, matcher: matcher, now: tickNow)
+                let result = coordinator.tick(
+                    snapshots: snapshots, matcher: matcher, now: tickNow,
+                    allowSidebarSwitching: !opts.followSidebar || global.dryRun || Self.userIsIdleForSidebarSwitch()
+                )
 
                 for event in result.events {
                     switch event {
@@ -442,9 +457,13 @@ public final class Runner {
                             coordinator.recordSidebarSwitchCompleted(taskID: tid, now: Date())
                             logger.info("[dry-run] [\(tid)] Would focus sidebar needs-attention conversation \(convID): \(button.descriptor.summary)")
                         } else {
+                            guard Self.userIsIdleForSidebarSwitch() else {
+                                coordinator.recordSidebarSwitchDeferred(conversationID: convID)
+                                continue
+                            }
                             guard let sidebar = matcher.matchSidebarConversation(button.descriptor) else { continue }
                             let clickResult = ButtonClicker.click(
-                                button, in: entry.app, mouseFallback: opts.approval.mouseFallback && global.windowID == nil
+                                button, in: entry.app, mouseFallback: false
                             ) {
                                 // A native sidebar AXPress can switch views while returning attributeUnsupported.
                                 for _ in 0..<6 {

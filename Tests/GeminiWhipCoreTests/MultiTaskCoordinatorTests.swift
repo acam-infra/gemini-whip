@@ -354,26 +354,15 @@ final class MultiTaskCoordinatorTests: XCTestCase {
         // Idle window sees a sidebar conversation needing attention -> clicks it
         let r0 = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [attentionBtn], contentHash: 1)], matcher: matcher, now: t0)
         XCTAssertEqual(r0.actions, [.focusSidebarConversation(taskID: win, buttonIndex: 0, conversationID: "c_448b36e101bb748b")])
-        let cooldown = coordinator.tick(
-            snapshots: [TaskSnapshot(id: win, buttons: [attentionBtn], contentHash: 1)],
-            matcher: matcher, now: t0.addingTimeInterval(1)
-        )
-        XCTAssertTrue(cooldown.actions.isEmpty)
-        let switchTime = t0.addingTimeInterval(3)
-        let retry = coordinator.tick(
-            snapshots: [TaskSnapshot(id: win, buttons: [attentionBtn], contentHash: 1)],
-            matcher: matcher, now: switchTime
-        )
-        XCTAssertEqual(retry.actions, r0.actions)
-        coordinator.recordSidebarSwitchCompleted(taskID: win, now: switchTime)
+        coordinator.recordSidebarSwitchCompleted(taskID: win, now: t0)
 
         // Inside 1.5s hydration window -> holds all actions even if an Allow button flashes mid-render
         let allowBtn = ButtonDescriptor(descriptionText: "Allow, keyboard shortcut Command Return")
-        let rHydrating = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [allowBtn, attentionBtn], contentHash: 2)], matcher: matcher, now: switchTime.addingTimeInterval(0.8))
+        let rHydrating = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [allowBtn, attentionBtn], contentHash: 2)], matcher: matcher, now: t0.addingTimeInterval(0.8))
         XCTAssertTrue(rHydrating.actions.isEmpty)
 
         // After 1.5s hydration settles -> immediately approves the permission button!
-        let rReady = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [allowBtn, attentionBtn], contentHash: 2)], matcher: matcher, now: switchTime.addingTimeInterval(1.6))
+        let rReady = coordinator.tick(snapshots: [TaskSnapshot(id: win, buttons: [allowBtn, attentionBtn], contentHash: 2)], matcher: matcher, now: t0.addingTimeInterval(1.6))
         XCTAssertEqual(rReady.actions.count, 1)
         if case .approvePermission(let tid, let idx, _) = rReady.actions[0] {
             XCTAssertEqual(tid, win)
@@ -381,5 +370,39 @@ final class MultiTaskCoordinatorTests: XCTestCase {
         } else {
             XCTFail("Expected approvePermission after hydration settled")
         }
+    }
+
+    func testSidebarDoesNotReopenUntilTheVisibleBadgeClears() {
+        var coordinator = MultiTaskCoordinator(config: MultiTaskConfig(enableContinue: false, enableSidebarFollow: true))
+        let win = TaskTargetID.window(pid: 800, windowID: 1)
+        let other = TaskTargetID.window(pid: 800, windowID: 2)
+        let attention = ButtonDescriptor(identifier: "sidebar.conversation.c_task", title: "Test, Needs attention")
+        let cleared = ButtonDescriptor(identifier: attention.identifier, title: "Test")
+        let t0 = Date(timeIntervalSince1970: 80_000)
+
+        func tick(_ seconds: Double, _ snapshots: [TaskSnapshot], allowSwitching: Bool = true) -> [PlannedAction] {
+            coordinator.tick(
+                snapshots: snapshots, matcher: matcher, now: t0.addingTimeInterval(seconds),
+                allowSidebarSwitching: allowSwitching
+            ).actions
+        }
+        let marked = TaskSnapshot(id: win, title: "Gemini - Other", buttons: [attention])
+        let secondWindow = TaskSnapshot(id: other, buttons: [attention])
+        let plain = TaskSnapshot(id: other, buttons: [cleared])
+        XCTAssertTrue(tick(0, [marked, secondWindow], allowSwitching: false).isEmpty)
+        XCTAssertEqual(tick(1, [marked, secondWindow]), [
+            .focusSidebarConversation(taskID: win, buttonIndex: 0, conversationID: "c_task")
+        ])
+        coordinator.recordSidebarSwitchCompleted(taskID: win, now: t0.addingTimeInterval(1))
+        XCTAssertTrue(tick(5, [marked]).isEmpty)
+        XCTAssertTrue(tick(6, [TaskSnapshot(id: win)]).isEmpty)
+        XCTAssertTrue(tick(7, [secondWindow]).isEmpty)
+        XCTAssertTrue(tick(8, [plain, marked]).isEmpty)
+        XCTAssertTrue(tick(12, [plain, marked]).isEmpty)
+        XCTAssertTrue(tick(13, [plain]).isEmpty)
+        XCTAssertTrue(tick(16, [plain]).isEmpty)
+        XCTAssertEqual(tick(17, [secondWindow]), [
+            .focusSidebarConversation(taskID: other, buttonIndex: 0, conversationID: "c_task")
+        ])
     }
 }
