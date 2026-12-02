@@ -53,6 +53,7 @@ final class CLIParserTests: XCTestCase {
             "-l", "Custom Allow",
             "-c",
             "--no-mouse-fallback",
+            "--window-id", "1866",
             "-q",
         ])
 
@@ -65,6 +66,7 @@ final class CLIParserTests: XCTestCase {
         XCTAssertTrue(opts.containsMatch)
         XCTAssertFalse(opts.mouseFallback)
         XCTAssertTrue(global.quiet)
+        XCTAssertEqual(global.targetConfig.windowID, 1866)
     }
 
     func testContinueSubcommand() throws {

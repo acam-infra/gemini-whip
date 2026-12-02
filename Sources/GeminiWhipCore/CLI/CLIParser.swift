@@ -241,6 +241,12 @@ public enum CLIParser {
             global.bundleID = try requireValue(arg, args: args, index: &index)
         case "--app":
             global.appName = try requireValue(arg, args: args, index: &index)
+        case "--window-id":
+            let raw = try requireValue(arg, args: args, index: &index)
+            guard let id = UInt32(raw), id != 0 else {
+                throw CLIParseError.invalidNumber(flag: arg, value: raw)
+            }
+            global.windowID = id
         case "--no-browser-fallback":
             global.allowBrowserFallback = false
         case "--locale":
@@ -459,6 +465,7 @@ public enum CLIParser {
     private static let sharedOptionsHelp = """
               --bundle-id <id>             Target bundle ID (default: com.google.GeminiMacOS)
               --app <name>                 Target app or window name fallback (default: Gemini)
+              --window-id <id>             Restrict all actions and inspection to this native CGWindowID
               --no-browser-fallback        Disable Chrome/Safari/Arc/Edge/Brave window matching
               --locale <code|all>          Force extra .lproj locale(s), or 'all' (repeatable)
               --no-prompt                  Do not prompt for Accessibility permission

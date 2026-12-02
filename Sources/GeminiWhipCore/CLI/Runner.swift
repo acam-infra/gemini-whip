@@ -112,7 +112,7 @@ public final class Runner {
                 }
 
                 let matcher = ButtonMatcher(catalog: catalog, customStopKeywords: opts.autoContinue.customStopKeywords)
-                let snapshot = WindowInspector.inspect(match: match)
+                let snapshot = WindowInspector.inspect(match: match, includeAllAppWindows: global.windowID == nil)
                 let now = Date()
 
                 // 1. Check permission buttons first so waiting approval prompts never trigger premature continue sends.
@@ -188,7 +188,7 @@ public final class Runner {
                             inputElement: snapshot.inputElement
                         )
                         interruptibleSleep(0.3)
-                        let afterSnapshot = WindowInspector.inspect(match: match)
+                        let afterSnapshot = WindowInspector.inspect(match: match, includeAllAppWindows: global.windowID == nil)
                         state.recordMessageSent(now: Date(), postSendContentHash: afterSnapshot.contentHash)
                     }
                 }
@@ -553,7 +553,7 @@ public final class Runner {
             loadAllLocales: global.loadAllLocales
         )
         let matcher = ButtonMatcher(catalog: catalog)
-        let snapshot = WindowInspector.inspect(match: match)
+        let snapshot = WindowInspector.inspect(match: match, includeAllAppWindows: global.windowID == nil)
 
         guard let hit = findBestPermissionButton(in: snapshot.buttons, matcher: matcher, opts: opts) else {
             if !opts.watch {
@@ -638,7 +638,7 @@ public final class Runner {
             return 1
         }
 
-        let snapshot = WindowInspector.inspect(match: match)
+        let snapshot = WindowInspector.inspect(match: match, includeAllAppWindows: global.windowID == nil)
 
         logger.plain("")
         logger.plain("=== Target Window ===")

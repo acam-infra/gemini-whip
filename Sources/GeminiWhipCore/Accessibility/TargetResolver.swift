@@ -43,15 +43,18 @@ public struct TargetConfig: Sendable {
     public var bundleID: String
     public var appName: String
     public var allowBrowserFallback: Bool
+    public var windowID: UInt32?
 
     public init(
         bundleID: String = "com.google.GeminiMacOS",
         appName: String = "Gemini",
-        allowBrowserFallback: Bool = true
+        allowBrowserFallback: Bool = true,
+        windowID: UInt32? = nil
     ) {
         self.bundleID = bundleID
         self.appName = appName
         self.allowBrowserFallback = allowBrowserFallback
+        self.windowID = windowID
     }
 }
 
@@ -69,6 +72,24 @@ public enum TargetResolver {
     public static func resolve(config: TargetConfig) -> TargetResolution {
         var debugNotes: [String] = []
         let candidateApps = findMatchingApps(bundleID: config.bundleID, appName: config.appName)
+
+        if let id = config.windowID {
+            let windows = CGWindowListCopyWindowInfo(.optionIncludingWindow, id) as? [[String: Any]]
+            let pid = windows?.first { ($0[kCGWindowNumber as String] as? UInt32) == id }?[kCGWindowOwnerPID as String] as? pid_t
+            let match = candidateApps.first { $0.processIdentifier == pid }.flatMap { app -> TargetWindowMatch? in
+                let (windows, _) = AXHelpers.findWindows(for: app.processIdentifier)
+                guard let window = windows.first(where: { AXHelpers.windowID(for: $0) == id }) else { return nil }
+                return TargetWindowMatch(
+                    app: app,
+                    primaryWindow: window,
+                    allWindows: [window],
+                    windowTitle: AXHelpers.copyString(window, kAXTitleAttribute) ?? "",
+                    source: "window-id",
+                    isNativeBundle: true
+                )
+            }
+            return TargetResolution(match: match, hasRunningApp: !candidateApps.isEmpty, debugNotes: [])
+        }
 
         // 1. Direct match against native Gemini.app or named app processes.
         for app in candidateApps {
@@ -213,7 +234,7 @@ public enum TargetResolver {
                 source: match.source,
                 isNativeBundle: true
             )
-        } else if config.allowBrowserFallback && !config.appName.isEmpty {
+        } else if config.windowID == nil && config.allowBrowserFallback && !config.appName.isEmpty {
             let lowerName = config.appName.lowercased()
             let browsers = NSWorkspace.shared.runningApplications.filter { app in
                 guard let bid = app.bundleIdentifier else { return false }

@@ -9,6 +9,7 @@ public enum AppInfo {
 public struct GlobalOptions: Equatable, Sendable {
     public var bundleID: String = "com.google.GeminiMacOS"
     public var appName: String = "Gemini"
+    public var windowID: UInt32?
     public var allowBrowserFallback: Bool = true
     public var locales: [String] = []
     public var loadAllLocales: Bool = false
@@ -24,7 +25,8 @@ public struct GlobalOptions: Equatable, Sendable {
         TargetConfig(
             bundleID: bundleID,
             appName: appName,
-            allowBrowserFallback: allowBrowserFallback
+            allowBrowserFallback: allowBrowserFallback,
+            windowID: windowID
         )
     }
 }
