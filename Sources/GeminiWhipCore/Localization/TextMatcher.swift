@@ -345,47 +345,22 @@ public struct ButtonMatcher: Sendable {
         let convID = String(button.identifier.dropFirst(prefix.count))
         guard !convID.isEmpty else { return nil }
 
-        let candidates = button.allTexts
-        guard !candidates.isEmpty else { return nil }
-
-        func matchesBadge(_ normalizedText: String, badges: Set<String>) -> Bool {
-            for badge in badges where !badge.isEmpty {
-                if normalizedText == badge
-                    || normalizedText.hasSuffix(", \(badge)")
-                    || normalizedText.hasSuffix("，\(badge)")
-                    || normalizedText.hasSuffix("、\(badge)")
-                    || normalizedText.hasSuffix(" \(badge)")
-                    || normalizedText.contains(", \(badge),")
-                    || normalizedText.contains("，\(badge)，")
-                {
-                    return true
-                }
-            }
-            return false
+        let candidates = button.allTexts.compactMap { raw -> (raw: String, badge: String)? in
+            let label = TextNormalizer.normalize(raw)
+            // NFKC folds a full-width comma to an ASCII comma. A bare title is not a badge.
+            guard let separator = label.lastIndex(where: { $0 == "," || $0 == "、" }) else { return nil }
+            let badge = label[label.index(after: separator)...].trimmingCharacters(in: .whitespaces)
+            return badge.isEmpty ? nil : (raw, badge)
         }
-
-        for raw in candidates {
-            let norm = TextNormalizer.normalize(raw)
-            if matchesBadge(norm, badges: catalog.sidebarNeedsAttentionLabels) {
-                return SidebarConversationMatch(conversationID: convID, status: .needsAttention, rawLabel: raw)
-            }
-        }
-        for raw in candidates {
-            let norm = TextNormalizer.normalize(raw)
-            if matchesBadge(norm, badges: catalog.sidebarInProgressLabels) {
-                return SidebarConversationMatch(conversationID: convID, status: .inProgress, rawLabel: raw)
-            }
-        }
-        for raw in candidates {
-            let norm = TextNormalizer.normalize(raw)
-            if matchesBadge(norm, badges: catalog.sidebarFailedLabels) {
-                return SidebarConversationMatch(conversationID: convID, status: .failed, rawLabel: raw)
-            }
-        }
-        for raw in candidates {
-            let norm = TextNormalizer.normalize(raw)
-            if matchesBadge(norm, badges: catalog.sidebarUnreadLabels) {
-                return SidebarConversationMatch(conversationID: convID, status: .unread, rawLabel: raw)
+        let statuses: [(SidebarConversationStatus, Set<String>)] = [
+            (.needsAttention, catalog.sidebarNeedsAttentionLabels),
+            (.inProgress, catalog.sidebarInProgressLabels),
+            (.failed, catalog.sidebarFailedLabels),
+            (.unread, catalog.sidebarUnreadLabels),
+        ]
+        for (status, labels) in statuses {
+            if let candidate = candidates.first(where: { labels.contains($0.badge) }) {
+                return SidebarConversationMatch(conversationID: convID, status: status, rawLabel: candidate.raw)
             }
         }
         return nil

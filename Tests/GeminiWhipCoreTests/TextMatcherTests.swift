@@ -124,6 +124,12 @@ final class TextMatcherTests: XCTestCase {
         )
         XCTAssertNil(matcher.matchSidebarConversation(plainHistory))
 
+        for title in ["Needs attention", "Deployments that need attention", "Deploy pipeline Needs attention", "“Planning， 需要注意”"] {
+            XCTAssertNil(matcher.matchSidebarConversation(ButtonDescriptor(
+                identifier: "sidebar.conversation.c_plain", title: title
+            )), title)
+        }
+
         // Non-sidebar buttons must not match
         let nonSidebar = ButtonDescriptor(identifier: "other.btn", title: "Needs attention")
         XCTAssertNil(matcher.matchSidebarConversation(nonSidebar))
