@@ -409,7 +409,7 @@ public struct MultiTaskCoordinator: Sendable {
                !hasStop,
                !pendingSendQueue.contains(snapshot.id),
                now.timeIntervalSince(taskState.lastSidebarSwitchDate) >= config.sidebarSwitchCooldownSeconds,
-               let attentionRow = findFirstNeedsAttentionSidebarRow(in: snapshot.buttons, matcher: matcher)
+               let attentionRow = findFirstNeedsAttentionSidebarRow(in: snapshot, matcher: matcher)
             {
                 taskState.lastSidebarSwitchDate = now
                 actions.append(.focusSidebarConversation(
@@ -566,11 +566,13 @@ public struct MultiTaskCoordinator: Sendable {
     }
 
     private func findFirstNeedsAttentionSidebarRow(
-        in buttons: [ButtonDescriptor],
+        in snapshot: TaskSnapshot,
         matcher: ButtonMatcher
     ) -> (index: Int, match: SidebarConversationMatch)? {
-        for (idx, desc) in buttons.enumerated() {
-            if let m = matcher.matchSidebarConversation(desc), m.status == .needsAttention {
+        for (idx, desc) in snapshot.buttons.enumerated() {
+            if let m = matcher.matchSidebarConversation(desc), m.status == .needsAttention,
+               !m.matchesWindowTitle(snapshot.title)
+            {
                 return (idx, m)
             }
         }

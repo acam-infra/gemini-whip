@@ -21,11 +21,19 @@ public enum ButtonClicker {
     public static func click(
         _ button: DiscoveredButton,
         in app: NSRunningApplication,
-        mouseFallback: Bool
+        mouseFallback: Bool,
+        confirmAttributeUnsupported: (() -> Bool)? = nil
     ) -> ClickResult {
         let axErr = AXUIElementPerformAction(button.element, kAXPressAction as CFString)
         if axErr == .success {
             return ClickResult(succeeded: true, method: "AXPress")
+        }
+        if axErr == .attributeUnsupported, confirmAttributeUnsupported?() == true {
+            return ClickResult(
+                succeeded: true,
+                method: "AXPress",
+                detail: "AXError=\(axErr.rawValue); target window title confirmed"
+            )
         }
 
         guard mouseFallback,

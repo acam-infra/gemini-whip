@@ -442,12 +442,25 @@ public final class Runner {
                             coordinator.recordSidebarSwitchCompleted(taskID: tid, now: Date())
                             logger.info("[dry-run] [\(tid)] Would focus sidebar needs-attention conversation \(convID): \(button.descriptor.summary)")
                         } else {
+                            guard let sidebar = matcher.matchSidebarConversation(button.descriptor) else { continue }
                             let clickResult = ButtonClicker.click(
                                 button, in: entry.app, mouseFallback: opts.approval.mouseFallback && global.windowID == nil
-                            )
+                            ) {
+                                // A native sidebar AXPress can switch views while returning attributeUnsupported.
+                                for _ in 0..<6 {
+                                    interruptibleSleep(0.20)
+                                    if let title = AXHelpers.copyString(entry.window, kAXTitleAttribute),
+                                       sidebar.matchesWindowTitle(title)
+                                    {
+                                        return true
+                                    }
+                                }
+                                return false
+                            }
                             if clickResult.succeeded {
                                 coordinator.recordSidebarSwitchCompleted(taskID: tid, now: Date())
-                                logger.info("[\(tid)] Focused sidebar needs-attention conversation \(convID) via \(clickResult.method).")
+                                let detail = clickResult.detail.map { " [\($0)]" } ?? ""
+                                logger.info("[\(tid)] Focused sidebar needs-attention conversation \(convID) via \(clickResult.method).\(detail)")
                             } else {
                                 logger.error("[\(tid)] Failed to focus sidebar conversation \(convID): \(clickResult.detail ?? clickResult.method)")
                             }

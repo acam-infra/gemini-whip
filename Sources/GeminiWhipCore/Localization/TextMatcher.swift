@@ -165,6 +165,18 @@ public struct SidebarConversationMatch: Equatable, Sendable {
         self.status = status
         self.rawLabel = rawLabel
     }
+
+    public func matchesWindowTitle(_ windowTitle: String) -> Bool {
+        let label = TextNormalizer.normalize(rawLabel)
+        guard let separator = label.lastIndex(where: { $0 == "," || $0 == "、" }) else { return false }
+        var title = label[..<separator].trimmingCharacters(in: .whitespaces)
+        if title.count > 1, title.first == "\"", title.last == "\"" {
+            title = String(title.dropFirst().dropLast())
+        }
+        guard !title.isEmpty else { return false }
+        let windowTitle = TextNormalizer.normalize(windowTitle)
+        return windowTitle == title || windowTitle.hasSuffix(" - \(title)")
+    }
 }
 
 public struct StopMatch: Sendable, Equatable {

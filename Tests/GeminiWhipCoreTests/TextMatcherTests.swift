@@ -105,6 +105,8 @@ final class TextMatcherTests: XCTestCase {
         let zhMatch = matcher.matchSidebarConversation(zhAttention)
         XCTAssertEqual(zhMatch?.conversationID, "c_448b36e101bb748b")
         XCTAssertEqual(zhMatch?.status, .needsAttention)
+        XCTAssertEqual(zhMatch?.matchesWindowTitle("Gemini - Safierier 油猴脚本兼容性测试"), true)
+        XCTAssertEqual(zhMatch?.matchesWindowTitle("Gemini - 其他对话"), false)
 
         let enAttention = ButtonDescriptor(
             identifier: "sidebar.conversation.c_abc123",
