@@ -10,12 +10,12 @@ public enum AXTriggerEventKind: String, Equatable, Sendable {
     case layoutChanged = "AXLayoutChanged"
     case valueChanged = "AXValueChanged"
 
-    /// High-priority structural events (modals/windows) bypass normal burst debouncing.
+    /// Newly opened sheets and windows bypass normal burst debouncing.
     public var isHighPriority: Bool {
         switch self {
-        case .sheetCreated, .windowCreated, .windowDestroyed:
+        case .sheetCreated, .windowCreated:
             return true
-        case .focusedChanged, .mainWindowChanged, .layoutChanged, .valueChanged:
+        case .windowDestroyed, .focusedChanged, .mainWindowChanged, .layoutChanged, .valueChanged:
             return false
         }
     }
