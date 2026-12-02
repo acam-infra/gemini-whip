@@ -175,7 +175,7 @@ public struct SidebarConversationMatch: Equatable, Sendable {
         }
         guard !title.isEmpty else { return false }
         let windowTitle = TextNormalizer.normalize(windowTitle)
-        return windowTitle == title || windowTitle.hasSuffix(" - \(title)")
+        return windowTitle == title || windowTitle == "gemini - \(title)"
     }
 }
 
